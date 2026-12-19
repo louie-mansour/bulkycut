@@ -1,11 +1,8 @@
-import { Bot } from "grammy";
+import { createBot } from "./client/telegramBot.js";
 import { createDb } from "./db/client.js";
 import { createUserRepository } from "./repository/userRepository.js";
-import { createMessageService } from "./service/messageService.js";
-import { createTelegramController } from "./controller/telegramController.js";
-import { createOwnerGuard } from "./controller/ownerGuard.js";
 import { ConfigError, parseConfig, type Config } from "./config/config.js";
-import { createLogger, withLogContext } from "./logger/logger.js";
+import { createLogger } from "./logger/logger.js";
 
 // --- Config ---
 // Fail fast (M0.2): a bad env stops the app here, before anything connects.
@@ -31,30 +28,8 @@ try {
 }
 logger.info("Connected to Postgres");
 
-// --- Services ---
-const messageService = createMessageService(logger, createUserRepository(db));
-
 // --- App ---
-const bot = new Bot(config.telegramBotToken);
-
-bot.use((ctx, next) =>
-  withLogContext({ updateId: ctx.update.update_id, userId: ctx.from?.id }, next),
-);
-
-// Inside the log context, so ignored attempts carry the update ID.
-bot.use(createOwnerGuard(config.ownerTelegramId, logger));
-
-// Controllers (routes)
-bot.use(createTelegramController(messageService));
-
-// Error handler
-bot.catch((err) => {
-  // Runs outside the withLogContext scope, so the context fields must be added by hand.
-  logger.error(
-    { err: err.error, updateId: err.ctx.update.update_id, userId: err.ctx.from?.id },
-    "Error while handling update",
-  );
-});
+const bot = createBot(config, { logger, users: createUserRepository(db) });
 
 // --- Lifecycle ---
 async function shutdown(signal: string) {

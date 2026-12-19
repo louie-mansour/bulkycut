@@ -1,8 +1,5 @@
-import { Bot } from "grammy";
 import type { BotFullInfo, Update } from "grammy/types";
-import { createTelegramController } from "../controller/telegramController.js";
-import { createOwnerGuard } from "../controller/ownerGuard.js";
-import { createMessageService } from "../service/messageService.js";
+import { createBot } from "../client/telegramBot.js";
 import { createLogger } from "../logger/logger.js";
 import type { UserRepository } from "../repository/userRepository.js";
 
@@ -21,9 +18,11 @@ export function testBot({ users = fakeUserRepository() }: { users?: UserReposito
     },
   };
 
-  const bot = new Bot("123456:fake-token", { botInfo });
-  bot.use(createOwnerGuard(OWNER_ID, logger));
-  bot.use(createTelegramController(createMessageService(logger, recordedUsers)));
+  const bot = createBot(
+    { telegramBotToken: "123456:fake-token", ownerTelegramId: OWNER_ID },
+    { logger, users: recordedUsers },
+    { botInfo },
+  );
 
   const calls: { method: string; payload: unknown }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {

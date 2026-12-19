@@ -32,7 +32,41 @@ describe("telegram bot", () => {
 
     const ignored = logLines().filter((line) => line.msg === "Ignored update from a non-owner");
     expect(ignored).toHaveLength(2);
-    expect(ignored[0]).toMatchObject({ level: 40, userId: STRANGER_ID });
+    expect(ignored[0]).toMatchObject({ level: 40, updateId: 1, userId: STRANGER_ID });
+  });
+
+  it("tags every log line with the update and user IDs", async () => {
+    const { bot, logLines } = testBot();
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "hello"));
+
+    expect(logLines()).toContainEqual(
+      expect.objectContaining({ msg: "Incoming message", updateId: 1, userId: OWNER_ID }),
+    );
+  });
+
+  it("logs a failed update with its IDs and sends no reply", async () => {
+    const { bot, calls, logLines } = testBot({
+      users: {
+        async findOrCreate() {
+          throw new Error("database is down");
+        },
+      },
+    });
+
+    // grammY only calls bot.catch's handler from its polling loop; handleUpdate alone rethrows.
+    await bot.handleUpdate(textMessage(OWNER_ID, "hello")).catch((err) => bot.errorHandler(err));
+
+    expect(calls).toEqual([]);
+    expect(logLines()).toContainEqual(
+      expect.objectContaining({
+        level: 50,
+        msg: "Error while handling update",
+        updateId: 1,
+        userId: OWNER_ID,
+        err: expect.objectContaining({ message: "database is down" }),
+      }),
+    );
   });
 
   it("ignores an update that has no sender", async () => {
