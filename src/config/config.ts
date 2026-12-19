@@ -3,6 +3,7 @@ import { z } from "zod";
 export type Config = {
   telegramBotToken: string;
   databaseUrl: string;
+  ownerTelegramId: number;
   logLevel: z.infer<typeof envSchema>["LOG_LEVEL"];
 };
 
@@ -18,6 +19,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
   return {
     telegramBotToken: data.TELEGRAM_BOT_TOKEN,
     databaseUrl: data.DATABASE_URL,
+    ownerTelegramId: data.OWNER_TELEGRAM_ID,
     logLevel: data.LOG_LEVEL,
   };
 }
@@ -36,6 +38,13 @@ const envSchema = z.object({
     requiredString().regex(/^postgres(ql)?:\/\/.+/, {
       error: "must be a postgres:// or postgresql:// URL",
     }),
+  ),
+  OWNER_TELEGRAM_ID: unsetIfEmpty(
+    requiredString()
+      .regex(/^[1-9]\d*$/, {
+        error: "must be your numeric Telegram user ID (message @userinfobot to find it)",
+      })
+      .transform(Number),
   ),
   LOG_LEVEL: unsetIfEmpty(
     z

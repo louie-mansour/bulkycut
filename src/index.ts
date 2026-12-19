@@ -1,7 +1,9 @@
 import { Bot } from "grammy";
 import { createDb } from "./db/client.js";
+import { createUserRepository } from "./repository/userRepository.js";
 import { createMessageService } from "./service/messageService.js";
 import { createTelegramController } from "./controller/telegramController.js";
+import { createOwnerGuard } from "./controller/ownerGuard.js";
 import { ConfigError, parseConfig, type Config } from "./config/config.js";
 import { createLogger, withLogContext } from "./logger/logger.js";
 
@@ -20,7 +22,7 @@ try {
 const logger = createLogger(config.logLevel);
 
 // --- Infrastructure ---
-const { sql } = createDb(config.databaseUrl);
+const { db, sql } = createDb(config.databaseUrl);
 try {
   await sql`select 1`;
 } catch (err) {
@@ -30,7 +32,7 @@ try {
 logger.info("Connected to Postgres");
 
 // --- Services ---
-const messageService = createMessageService(logger);
+const messageService = createMessageService(logger, createUserRepository(db));
 
 // --- App ---
 const bot = new Bot(config.telegramBotToken);
@@ -38,6 +40,9 @@ const bot = new Bot(config.telegramBotToken);
 bot.use((ctx, next) =>
   withLogContext({ updateId: ctx.update.update_id, userId: ctx.from?.id }, next),
 );
+
+// Inside the log context, so ignored attempts carry the update ID.
+bot.use(createOwnerGuard(config.ownerTelegramId, logger));
 
 // Controllers (routes)
 bot.use(createTelegramController(messageService));

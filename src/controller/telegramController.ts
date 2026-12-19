@@ -7,11 +7,11 @@ export function createTelegramController(messages: MessageService): Composer<Con
   const router = new Composer<Context>();
 
   router.on("message", async (ctx) => {
-    const reply = await messages.handleIncomingMessage({
-      userId: ctx.from?.id,
-      text: ctx.message?.text,
+    const response = await messages.handleIncomingMessage({
+      telegramUserId: ctx.from.id,
+      text: ctx.message.text,
     });
-    await ctx.reply(reply);
+    await ctx.reply(response);
   });
 
   return router;

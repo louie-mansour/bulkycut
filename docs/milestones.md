@@ -38,15 +38,16 @@ As the developer, I want missing or invalid environment variables to stop the ap
 
 ### M0.3 Only I can use the bot
 As the owner, I want the bot to ignore everyone else, so that nobody else can read or write my data.
-- [ ] Messages from any Telegram user ID other than `OWNER_TELEGRAM_ID` get no reply
-- [ ] Each ignored attempt is logged with the sender's ID
-- [ ] My `users` row is created on my first message
+- [x] Messages from any Telegram user ID other than `OWNER_TELEGRAM_ID` get no reply
+- [x] Each ignored attempt is logged with the sender's ID
+- [x] `users` migration
+- [x] My `users` row is created on my first message
 
 *PRD: FR-4, NFR-3*
 
 ### M0.4 Every message is processed exactly once
 As the owner, I want each message handled once even if Telegram resends it, so that nothing is ever logged twice.
-- [ ] `users` and `log_messages` migrations
+- [ ] `log_messages` migration
 - [ ] Every processed message is stored in `log_messages` with its `telegram_update_id` (unique)
 - [ ] A repeated `update_id` is acknowledged and skipped
 - [ ] Any message gets the reply `pong · message #N stored`

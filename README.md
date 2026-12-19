@@ -7,16 +7,18 @@ A single-user Telegram bot for logging food and weight by voice or text. See [do
 Requires Node 24+ and Docker.
 
 ```sh
-cp .env.example .env      # then set TELEGRAM_BOT_TOKEN to your *dev* bot's token
+cp .env.example .env      # then set TELEGRAM_BOT_TOKEN (your *dev* bot) and OWNER_TELEGRAM_ID
 npm install
 docker compose up -d      # Postgres 17 on localhost:5433
 npm run db:migrate        # apply migrations
 npm run dev               # bot over long polling, reloads on change
 ```
 
-Every environment variable is listed in [.env.example](.env.example) and validated at startup by `src/config.ts`. A missing or invalid value stops the app with a message naming each bad variable. Secrets live only in `.env`, which is git-ignored.
+Every environment variable is listed in [.env.example](.env.example) and validated at startup by `src/config/config.ts`. A missing or invalid value stops the app with a message naming each bad variable. Secrets live only in `.env`, which is git-ignored.
 
 Logs are JSON lines from pino (what Railway expects); `npm run dev` pipes them through `pino-pretty` for reading. Set `LOG_LEVEL=debug` for more detail.
+
+The bot answers only `OWNER_TELEGRAM_ID`; anyone else gets no reply, and each attempt is logged as a warning with their user ID. Message @userinfobot on Telegram to find your ID.
 
 Use a separate dev bot from @BotFather. Telegram allows only one way of receiving updates per token, so the dev bot (long polling) and the production bot (webhook) must differ.
 

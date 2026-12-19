@@ -4,6 +4,7 @@ import { ConfigError, parseConfig } from "./config.js";
 const validEnv = {
   TELEGRAM_BOT_TOKEN: "123456:ABC-def_ghi",
   DATABASE_URL: "postgres://bulky:bulky@localhost:5433/bulky_cut",
+  OWNER_TELEGRAM_ID: "987654321",
 };
 
 describe("parseConfig", () => {
@@ -11,6 +12,7 @@ describe("parseConfig", () => {
     expect(parseConfig(validEnv)).toEqual({
       telegramBotToken: "123456:ABC-def_ghi",
       databaseUrl: "postgres://bulky:bulky@localhost:5433/bulky_cut",
+      ownerTelegramId: 987654321,
       logLevel: "info",
     });
   });
@@ -25,7 +27,8 @@ describe("parseConfig", () => {
   });
 
   it("reports a missing variable by name", () => {
-    const err = errorFor({ DATABASE_URL: validEnv.DATABASE_URL });
+    const { TELEGRAM_BOT_TOKEN: _, ...env } = validEnv;
+    const err = errorFor(env);
     expect(err.message).toContain("TELEGRAM_BOT_TOKEN");
     expect(err.message).toContain("required");
   });
@@ -41,6 +44,12 @@ describe("parseConfig", () => {
     const err = errorFor({});
     expect(err.message).toContain("TELEGRAM_BOT_TOKEN");
     expect(err.message).toContain("DATABASE_URL");
+    expect(err.message).toContain("OWNER_TELEGRAM_ID");
+  });
+
+  it.each(["@louie", "-123", "12.5", "0"])("rejects %j as an owner Telegram ID", (value) => {
+    const err = errorFor({ ...validEnv, OWNER_TELEGRAM_ID: value });
+    expect(err.message).toContain("OWNER_TELEGRAM_ID");
   });
 
   it("rejects a malformed Telegram token", () => {
