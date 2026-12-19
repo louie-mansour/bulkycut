@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createMessageService } from "./messageService.js";
-import { createLogger } from "../logger.js";
+import { createLogger } from "../logger/logger.js";
 
 describe("messageService", () => {
   it("returns a reply without knowing about Telegram", async () => {

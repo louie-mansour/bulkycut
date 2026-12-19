@@ -3,7 +3,7 @@ import { Bot } from "grammy";
 import type { BotFullInfo } from "grammy/types";
 import { createTelegramController } from "../controller/telegramController.js";
 import { createMessageService } from "../service/messageService.js";
-import { createLogger } from "../logger.js";
+import { createLogger } from "../logger/logger.js";
 
 // Supplying botInfo up front stops grammY from calling getMe.
 const botInfo: BotFullInfo = {
