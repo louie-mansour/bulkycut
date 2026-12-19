@@ -27,7 +27,7 @@ Use a separate dev bot from @BotFather. Telegram allows only one way of receivin
 | Script | What it does |
 |---|---|
 | `npm run dev` | Run the bot with `tsx watch` |
-| `npm test` | Run Vitest once |
+| `npm test` | Run all tests once. Needs `docker compose up`: `*.db.test.ts` files run against a separate `bulky_cut_test` database, created and migrated automatically (override with `TEST_DATABASE_URL`) |
 | `npm run typecheck` | Type-check with `tsc` |
 | `npm run db:generate` | Generate a migration from `src/db/schema.ts` |
 | `npm run db:migrate` | Apply pending migrations |
