@@ -1,30 +1,51 @@
+import { Bot } from "grammy";
 import { createDb } from "./db/client.js";
 import { createMessageService } from "./service/messageService.js";
-import { createBot } from "./controller/telegramController.js";
-import { Bot, type Context } from "grammy";
+import { createTelegramController } from "./controller/telegramController.js";
+import { ConfigError, parseConfig, type Config } from "./config.js";
+import { createLogger } from "./logger.js";
 
-
-// Minimal env reads; M0.2 replaces these with a Zod-validated config.
-function requireEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    console.error(`Missing environment variable ${name} (see .env.example)`);
-    process.exit(1);
-  }
-  return value;
+// --- Config ---
+// Fail fast (M0.2): a bad env stops the app here, before anything connects.
+let config: Config;
+try {
+  config = parseConfig(process.env);
+} catch (err) {
+  if (!(err instanceof ConfigError)) throw err;
+  // Plain text, not JSON: the logger isn't configured yet, and this is meant to be read by a person.
+  console.error(err.message);
+  process.exit(1);
 }
 
-const databaseUrl = requireEnv("DATABASE_URL");
-const botToken = requireEnv("TELEGRAM_BOT_TOKEN");
+const logger = createLogger(config.logLevel);
 
-const { sql } = createDb(databaseUrl);
-await sql`select 1`;
-console.log("Connected to Postgres");
+// --- Infrastructure ---
+const { sql } = createDb(config.databaseUrl);
+try {
+  await sql`select 1`;
+} catch (err) {
+  logger.fatal({ err }, "Could not connect to Postgres (is `docker compose up` running? is DATABASE_URL right?)");
+  process.exit(1);
+}
+logger.info("Connected to Postgres");
 
-const bot = createBot(botToken, createMessageService());
+// --- Services ---
+const messageService = createMessageService(logger);
 
+// --- App ---
+const bot = new Bot(config.telegramBotToken);
+
+// Controllers (routes)
+bot.use(createTelegramController(messageService));
+
+// Error handler
+bot.catch((err) => {
+  logger.error({ err: err.error, updateId: err.ctx.update.update_id }, "Error while handling update");
+});
+
+// --- Lifecycle ---
 async function shutdown(signal: string) {
-  console.log(`${signal} received, shutting down`);
+  logger.info({ signal }, "Shutting down");
   await bot.stop();
   await sql.end();
   process.exit(0);
@@ -35,5 +56,5 @@ process.once("SIGTERM", () => void shutdown("SIGTERM"));
 // Long polling (PRD §6.1). Webhook mode arrives in M5.1.
 await bot.start({
   drop_pending_updates: false,
-  onStart: (me) => console.log(`Bot @${me.username} connected over long polling`),
+  onStart: (me) => logger.info({ bot: me.username }, "Bot connected over long polling"),
 });

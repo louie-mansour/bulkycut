@@ -1,0 +1,61 @@
+import { z } from "zod";
+
+export type Config = {
+  telegramBotToken: string;
+  databaseUrl: string;
+  logLevel: z.infer<typeof envSchema>["LOG_LEVEL"];
+};
+
+export function parseConfig(env: Record<string, string | undefined>): Config {
+  const result = envSchema.safeParse(env);
+  if (!result.success) {
+    const lines = result.error.issues.map((issue) => `  - ${issue.path.join(".")} ${issue.message}`);
+    throw new ConfigError(
+      `Invalid environment configuration:\n${lines.join("\n")}\nSee .env.example for every variable.`,
+    );
+  }
+  const { data } = result;
+  return {
+    telegramBotToken: data.TELEGRAM_BOT_TOKEN,
+    databaseUrl: data.DATABASE_URL,
+    logLevel: data.LOG_LEVEL,
+  };
+}
+
+export class ConfigError extends Error {
+  override name = "ConfigError";
+}
+
+const envSchema = z.object({
+  TELEGRAM_BOT_TOKEN: unsetIfEmpty(
+    requiredString().regex(/^\d+:[\w-]+$/, {
+      error: "must look like a @BotFather token (<digits>:<letters>)",
+    }),
+  ),
+  DATABASE_URL: unsetIfEmpty(
+    requiredString().regex(/^postgres(ql)?:\/\/.+/, {
+      error: "must be a postgres:// or postgresql:// URL",
+    }),
+  ),
+  LOG_LEVEL: unsetIfEmpty(
+    z
+      .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"], {
+        error: "must be one of fatal, error, warn, info, debug, trace, silent",
+      })
+      .default("info"),
+  ),
+});
+
+function unsetIfEmpty<T extends z.ZodType>(schema: T) {
+  return z.preprocess(emptyToUndefined, schema);
+}
+
+function requiredString() {
+  return z.string({
+    error: (issue) => (issue.input === undefined ? "is required" : "must be a string"),
+  });
+}
+
+function emptyToUndefined(value: unknown) {
+  return value === "" ? undefined : value;
+}

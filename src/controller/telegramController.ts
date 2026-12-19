@@ -1,26 +1,18 @@
-import { Bot, type Context } from "grammy";
+import { Composer, type Context } from "grammy";
 import type { MessageService } from "../service/messageService.js";
 
-export async function receiveTelegramMessage(
-  ctx: Context,
-  messages: MessageService,
-): Promise<void> {
-  const reply = await messages.handleIncomingMessage({
-    userId: ctx.from?.id,
-    text: ctx.message?.text,
-  });
-  await ctx.reply(reply);
-}
+// Like an Express router: the controller owns its routes and handlers,
+// and index.ts mounts it on the bot with `bot.use(...)`.
+export function createTelegramController(messages: MessageService): Composer<Context> {
+  const router = new Composer<Context>();
 
-
-export function createBot(token: string, messages: MessageService): Bot {
-  const bot = new Bot(token);
-
-  bot.on("message", (ctx) => receiveTelegramMessage(ctx, messages));
-
-  bot.catch((err) => {
-    console.error(`Error while handling update ${err.ctx.update.update_id}:`, err.error);
+  router.on("message", async (ctx) => {
+    const reply = await messages.handleIncomingMessage({
+      userId: ctx.from?.id,
+      text: ctx.message?.text,
+    });
+    await ctx.reply(reply);
   });
 
-  return bot;
+  return router;
 }

@@ -24,15 +24,15 @@ As the developer, I want `docker compose up` and `npm run dev` to be all it take
 - [x] Docker Compose starts Postgres 17
 - [x] Drizzle + drizzle-kit configured; `npm run db:migrate` applies migrations
 - [x] Vitest wired, with one passing test
-- [ ] The bot connects to Telegram with the **dev bot** token over long polling
+- [X] The bot connects to Telegram with the **dev bot** token over long polling
 
 *PRD: §6.1, §9.1*
 
 ### M0.2 Catch configuration mistakes at startup *(dev)*
 As the developer, I want missing or invalid environment variables to stop the app at startup with a clear error, so that I don't find out halfway through a request.
-- [ ] All env vars are parsed by a Zod schema at boot; the process exits with a readable message on failure
-- [ ] Secrets live only in `.env` (git-ignored); a `.env.example` lists every variable
-- [ ] pino writes structured logs
+- [x] All env vars are parsed by a Zod schema at boot; the process exits with a readable message on failure
+- [x] Secrets live only in `.env` (git-ignored); a `.env.example` lists every variable
+- [x] pino writes structured logs
 
 *PRD: §9.1, NFR-3*
 

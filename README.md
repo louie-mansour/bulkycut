@@ -14,6 +14,10 @@ npm run db:migrate        # apply migrations
 npm run dev               # bot over long polling, reloads on change
 ```
 
+Every environment variable is listed in [.env.example](.env.example) and validated at startup by `src/config.ts`. A missing or invalid value stops the app with a message naming each bad variable. Secrets live only in `.env`, which is git-ignored.
+
+Logs are JSON lines from pino (what Railway expects); `npm run dev` pipes them through `pino-pretty` for reading. Set `LOG_LEVEL=debug` for more detail.
+
 Use a separate dev bot from @BotFather. Telegram allows only one way of receiving updates per token, so the dev bot (long polling) and the production bot (webhook) must differ.
 
 ## Scripts
