@@ -1,0 +1,27 @@
+# Bulky-Cut
+
+A single-user Telegram bot for logging food and weight by voice or text. See [docs/PRD.md](docs/PRD.md) and [docs/milestones.md](docs/milestones.md).
+
+## Run locally
+
+Requires Node 24+ and Docker.
+
+```sh
+cp .env.example .env      # then set TELEGRAM_BOT_TOKEN to your *dev* bot's token
+npm install
+docker compose up -d      # Postgres 17 on localhost:5433
+npm run db:migrate        # apply migrations
+npm run dev               # bot over long polling, reloads on change
+```
+
+Use a separate dev bot from @BotFather. Telegram allows only one way of receiving updates per token, so the dev bot (long polling) and the production bot (webhook) must differ.
+
+## Scripts
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | Run the bot with `tsx watch` |
+| `npm test` | Run Vitest once |
+| `npm run typecheck` | Type-check with `tsc` |
+| `npm run db:generate` | Generate a migration from `src/db/schema.ts` |
+| `npm run db:migrate` | Apply pending migrations |
