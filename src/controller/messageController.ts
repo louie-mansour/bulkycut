@@ -9,9 +9,12 @@ export function createTelegramController(messages: MessageService): Composer<Con
   router.on("message", async (ctx) => {
     const response = await messages.handleIncomingMessage({
       telegramUserId: ctx.from.id,
+      telegramUpdateId: ctx.update.update_id,
+      telegramMessageId: ctx.message.message_id,
       text: ctx.message.text,
     });
-    await ctx.reply(response);
+    // Returning without replying still acknowledges a repeated update, so Telegram stops resending it.
+    if (response !== undefined) await ctx.reply(response);
   });
 
   return router;

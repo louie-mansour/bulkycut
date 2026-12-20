@@ -1,5 +1,6 @@
 import { createBot } from "./client/telegramBot.js";
 import { createDb } from "./db/client.js";
+import { createIncomingMessageRepository } from "./repository/incomingMessageRepository.js";
 import { createUserRepository } from "./repository/userRepository.js";
 import { ConfigError, parseConfig, type Config } from "./config/config.js";
 import { createLogger } from "./logger/logger.js";
@@ -29,7 +30,11 @@ try {
 logger.info("Connected to Postgres");
 
 // --- App ---
-const bot = createBot(config, { logger, users: createUserRepository(db) });
+const bot = createBot(config, {
+  logger,
+  users: createUserRepository(db),
+  incomingMessages: createIncomingMessageRepository(db),
+});
 
 // --- Lifecycle ---
 async function shutdown(signal: string) {

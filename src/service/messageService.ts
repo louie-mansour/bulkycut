@@ -1,22 +1,42 @@
 import type { Logger } from "../logger/logger.js";
+import type { IncomingMessageRepository } from "../repository/incomingMessageRepository.js";
 import type { UserRepository } from "../repository/userRepository.js";
 
 export type MessageService = {
-  handleIncomingMessage(message: IncomingMessage): Promise<string>;
+  // Resolves to undefined when the message was already processed, so it gets no second reply.
+  handleIncomingMessage(message: IncomingMessage): Promise<string | undefined>;
 };
 
 export type IncomingMessage = {
   telegramUserId: number;
+  telegramUpdateId: number;
+  telegramMessageId: number;
   text: string | undefined;
 };
 
-export function createMessageService(logger: Logger, users: UserRepository): MessageService {
+export type MessageServiceDependencies = {
+  logger: Logger;
+  users: UserRepository;
+  incomingMessages: IncomingMessageRepository;
+};
+
+export function createMessageService({ logger, users, incomingMessages }: MessageServiceDependencies): MessageService {
   return {
     async handleIncomingMessage(message) {
       logger.info({ textLength: message.text?.length }, "Incoming message");
-      await users.findOrCreate(message.telegramUserId);
-      // Placeholder until M0.4 replaces it with `pong · message #N stored`.
-      return "👋 bulky-cut dev bot is running";
+      const user = await users.findOrCreate(message.telegramUserId);
+
+      const stored = await incomingMessages.create({
+        userId: user.id,
+        telegramUpdateId: message.telegramUpdateId,
+        telegramMessageId: message.telegramMessageId,
+      });
+      if (!stored) {
+        logger.info("Skipped an update that was already processed");
+        return undefined;
+      }
+
+      return `pong · message #${stored.id} stored`;
     },
   };
 }

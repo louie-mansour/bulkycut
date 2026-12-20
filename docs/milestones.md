@@ -47,10 +47,10 @@ As the owner, I want the bot to ignore everyone else, so that nobody else can re
 
 ### M0.4 Every message is processed exactly once
 As the owner, I want each message handled once even if Telegram resends it, so that nothing is ever logged twice.
-- [ ] `log_messages` migration
-- [ ] Every processed message is stored in `log_messages` with its `telegram_update_id` (unique)
-- [ ] A repeated `update_id` is acknowledged and skipped
-- [ ] Any message gets the reply `pong · message #N stored`
+- [x] `incoming_messages` migration
+- [x] Every processed message is stored in `incoming_messages` with its `telegram_update_id` (unique)
+- [x] A repeated `update_id` is acknowledged and skipped
+- [x] Any message gets the reply `pong · message #N stored`
 
 *PRD: FR-5, §8*
 
@@ -137,7 +137,7 @@ As the owner, I want to say *"yesterday I forgot a protein bar"*, so that my his
 
 ### M1.6 Undo a message
 As the owner, I want to say *"undo that"*, so that a wrong log is easy to remove.
-- [ ] `undo_message` soft-deletes every entry from one earlier message (by `log_message_id`)
+- [ ] `undo_message` soft-deletes every entry from one earlier message (by `incoming_message_id`)
 - [ ] By default it targets the most recent message that logged entries; the agent can pick an earlier one from context (*"undo breakfast"*)
 - [ ] Undone entries no longer count in totals; the reply names what was removed and the new total
 
@@ -145,7 +145,7 @@ As the owner, I want to say *"undo that"*, so that a wrong log is easy to remove
 
 ### M1.7 The bot remembers the last few exchanges
 As the owner, I want the bot to understand references to what I just said, so that *"undo that"* and *"the toast"* resolve correctly.
-- [ ] Every bot reply is stored in `log_messages.reply_text`
+- [ ] Every bot reply is stored in `incoming_messages.reply_text`
 - [ ] The agent receives: the current message, today's entries with IDs, and the last 6 exchanges from at most the past 2 hours
 - [ ] The agent never receives the full chat history
 
@@ -185,7 +185,7 @@ As the developer, I want `npm run eval` to score the agent on known messages, so
 As the owner, I want to send a voice note describing what I ate, so that I can log without typing.
 - [ ] The M0 `Transcriber` output feeds the same agent as text
 - [ ] Voice notes and audio files are both accepted
-- [ ] `log_messages.input_type` and `transcript` are stored
+- [ ] `incoming_messages.input_type` and `transcript` are stored
 
 *PRD: U1, FR-1, FR-2*
 

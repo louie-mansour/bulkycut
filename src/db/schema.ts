@@ -8,3 +8,15 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// input_type and transcript are added by M2.1's migration, reply_text by M1.7's.
+export const incomingMessages = pgTable("incoming_messages", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id),
+  // Unique so a resent update can't be processed twice (FR-5).
+  telegramUpdateId: integer("telegram_update_id").notNull().unique(),
+  telegramMessageId: integer("telegram_message_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

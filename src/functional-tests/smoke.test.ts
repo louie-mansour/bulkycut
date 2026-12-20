@@ -10,9 +10,21 @@ describe("telegram bot", () => {
     expect(calls).toEqual([
       {
         method: "sendMessage",
-        payload: { chat_id: OWNER_ID, text: "👋 bulky-cut dev bot is running" },
+        payload: { chat_id: OWNER_ID, text: "pong · message #1 stored" },
       },
     ]);
+  });
+
+  it("acknowledges a repeated update without replying again", async () => {
+    const { bot, calls, logLines } = testBot();
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "hello", { updateId: 7 }));
+    await bot.handleUpdate(textMessage(OWNER_ID, "hello", { updateId: 7 }));
+
+    expect(calls).toHaveLength(1);
+    expect(logLines()).toContainEqual(
+      expect.objectContaining({ msg: "Skipped an update that was already processed", updateId: 7 }),
+    );
   });
 
   it("gives a non-owner no reply and stores nothing", async () => {

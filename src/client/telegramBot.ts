@@ -3,20 +3,22 @@ import type { Config } from "../config/config.js";
 import { createOwnerGuard } from "../guard/ownerGuard.js";
 import { createTelegramController } from "../controller/messageController.js";
 import { withLogContext, type Logger } from "../logger/logger.js";
+import type { IncomingMessageRepository } from "../repository/incomingMessageRepository.js";
 import type { UserRepository } from "../repository/userRepository.js";
 import { createMessageService } from "../service/messageService.js";
 
 export type BotDependencies = {
   logger: Logger;
   users: UserRepository;
+  incomingMessages: IncomingMessageRepository;
 };
 
 export function createBot(
   config: Pick<Config, "telegramBotToken" | "ownerTelegramId">,
-  { logger, users }: BotDependencies,
+  { logger, users, incomingMessages }: BotDependencies,
   botConfig?: BotConfig<Context>,
 ): Bot {
-  const messageService = createMessageService(logger, users);
+  const messageService = createMessageService({ logger, users, incomingMessages });
 
   const bot = new Bot(config.telegramBotToken, botConfig);
 

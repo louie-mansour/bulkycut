@@ -67,7 +67,7 @@ Priority: **P0** = MVP, **P1** = shortly after MVP, **P2** = nice to have.
 - **FR-9 (P0):** If no reasonable database match exists, the AI may estimate the macros directly. Those entries are stored with `source = llm_estimate` and marked `≈` in replies.
 - **FR-10 (P0):** **Log immediately; don't ask for confirmation.** Each entry is saved as soon as it's parsed. The reply shows each item, its macros, any assumption made (for example *"assumed whole-wheat toast"*), and today's running totals against targets.
 - **FR-11 (P0):** **Undo/edit, by voice or text only (no buttons).**
-  - *"Undo that"* / *"scratch the last one"* calls an `undo_message` tool, which soft-deletes every entry one earlier message logged (by `log_message_id`). It targets the most recent message that logged entries unless the agent identifies an earlier one from context (*"undo breakfast"*).
+  - *"Undo that"* / *"scratch the last one"* calls an `undo_message` tool, which soft-deletes every entry one earlier message logged (by `incoming_message_id`). It targets the most recent message that logged entries unless the agent identifies an earlier one from context (*"undo breakfast"*).
   - Corrections like *"make that 3 slices"* **edit the row in place**; *"remove the shrimp"* soft-deletes it (marked deleted rather than removed). Corrections themselves can't be undone; you fix a bad correction with another correction.
   - Undoing a message removes its entries in their current (corrected) state.
 - **FR-12 (P0):** Ask a follow-up question **only** when an estimate is impossible (for example *"I had some of that"*). Vague but estimable inputs such as *"a bowl of pasta"* are logged with the assumption stated.
@@ -140,7 +140,7 @@ There is no real advantage to batching at the end of the day. Daily totals can b
 **Key design principles**
 1. **The AI understands the request; code does the arithmetic.** The AI parses language, chooses database matches and writes the replies. Macro calculations, totals, TDEE and trend weight are all deterministic TypeScript functions with unit tests.
 2. **One agent with tools, not a hand-written intent router.** Food logs, weigh-ins, corrections and questions all go through one agent, which picks the right tool. Mixed messages like *"182 this morning, and I had oatmeal"* then just work.
-3. **Short conversation memory.** The agent receives the current message, today's entries with their IDs (so it can resolve *"remove the shrimp"*), the profile and targets, and the **last 6 exchanges from at most the past 2 hours** (bot replies are stored in `log_messages.reply_text`). It never receives the full chat history. This keeps every request small and cheap, and stops *"remove that"* from reaching back to yesterday.
+3. **Short conversation memory.** The agent receives the current message, today's entries with their IDs (so it can resolve *"remove the shrimp"*), the profile and targets, and the **last 6 exchanges from at most the past 2 hours** (bot replies are stored in `incoming_messages.reply_text`). It never receives the full chat history. This keeps every request small and cheap, and stops *"remove that"* from reaching back to yesterday.
 4. **Swappable providers.** STT, the AI model and the nutrition database sit behind interfaces (`Transcriber`, `LlmClient`, `FoodDb`) and are chosen by environment variables, so providers can change without code changes.
 
 ### 6.1 Local vs. Railway
@@ -199,7 +199,7 @@ The on-track band is the same for every goal: **±0.1% of body weight per week**
 
 ## 8. Data model (Postgres)
 
-**Tables are created per milestone:** each milestone's migration adds only the tables it uses. M0/M1 create `users`, `log_messages`, `food_entries` and `food_cache`; the rest arrive with the milestone that needs them, so open design questions aren't frozen into the schema early.
+**Tables are created per milestone:** each milestone's migration adds only the tables it uses. M0/M1 create `users`, `incoming_messages`, `food_entries` and `food_cache`; the rest arrive with the milestone that needs them, so open design questions aren't frozen into the schema early.
 
 ```
 users
@@ -212,13 +212,13 @@ targets                        -- append-only; the latest effective_from wins
   id · user_id · effective_from (date) · calories · protein_g · carbs_g · fat_g
   source (initial|adaptive|manual) · reason · created_at
 
-log_messages                   -- one row per Telegram message processed
+incoming_messages              -- one row per Telegram message processed
   id · user_id · telegram_update_id (unique) · telegram_message_id
   input_type (voice|text) · transcript · reply_text · created_at
                                -- reply_text feeds the agent's 6-exchange / 2-hour context
 
 food_entries
-  id · user_id · log_message_id (fk; used by undo_message) · log_date (local date)
+  id · user_id · incoming_message_id (fk; used by undo_message) · log_date (local date)
   eaten_at (timestamptz) · meal_type · description (as spoken)
   food_name (matched) · quantity · unit · grams
   grams_source (stated|usda_portion|llm_estimate)
@@ -397,7 +397,7 @@ Prices are from third-party comparisons and should be confirmed on each provider
 
 | # | Milestone | Done when |
 |---|---|---|
-| M0 | **Scaffold: "hello world" of every connection** | TypeScript project; `docker compose up` + `npm run dev` is all it takes to run; Drizzle migrations for `users` and `log_messages`; Zod-checked env config (fails fast); pino logs; owner guard (others ignored, attempt logged); `update_id` dedupe; owner `users` row created on first message; Vitest wired with one passing test. Over long polling: **any message** → `pong · message #N stored` (Telegram + Postgres); **voice note** → `🎤 "<transcript>"` (Groq); **text** → one-line Haiku 5.5 reply, tokens and latency logged (Claude); **`food <query>`** → top 3 USDA matches with per-100 g macros (USDA). Each provider sits behind its final interface (`Transcriber`, `LlmClient`, `FoodDb`). No HTTP server yet. |
+| M0 | **Scaffold: "hello world" of every connection** | TypeScript project; `docker compose up` + `npm run dev` is all it takes to run; Drizzle migrations for `users` and `incoming_messages`; Zod-checked env config (fails fast); pino logs; owner guard (others ignored, attempt logged); `update_id` dedupe; owner `users` row created on first message; Vitest wired with one passing test. Over long polling: **any message** → `pong · message #N stored` (Telegram + Postgres); **voice note** → `🎤 "<transcript>"` (Groq); **text** → one-line Haiku 5.5 reply, tokens and latency logged (Claude); **`food <query>`** → top 3 USDA matches with per-100 g macros (USDA). Each provider sits behind its final interface (`Transcriber`, `LlmClient`, `FoodDb`). No HTTP server yet. |
 | M1 | **Text food logging** | Agent + batched `search_food` (USDA) + `log_food_entries` (portion → grams in code) + reply with totals + voice/text undo (`undo_message`); `food_entries` and `food_cache` migrations; unit tests for the math; first 20 evaluation cases |
 | M2 | **Voice** | The M0 Groq `Transcriber` feeds the agent; vocabulary hint; transcript shown in replies; latency per stage logged |
 | M3 | **Profile, targets, weight** | `/start` onboarding, initial targets, weigh-ins with trend, Q&A tools, corrections; `targets` and `weigh_ins` migrations |
@@ -428,7 +428,7 @@ Before each milestone after M0, a short design review settles what this PRD deli
 6. **Buttons and slash commands:** none, except `/start`. Undo and Apply are voice/text tools (FR-11, FR-23a). Text input stays.
 7. **Corrections:** edit rows in place; undo is message-scoped and applies only to messages that logged entries.
 8. **Portion → grams:** done in code from USDA portion data; AI gram estimates are a flagged fallback (FR-7).
-9. **Agent context:** last 6 exchanges within 2 hours, via `log_messages.reply_text`.
+9. **Agent context:** last 6 exchanges within 2 hours, via `incoming_messages.reply_text`.
 10. **Model:** Haiku 5.5 at `low` effort; escalate effort, then model, if the evaluation fails.
 11. **Coaching math:** rates and bands in %bw/wk (±0.1%/wk band); regression on raw weigh-ins; days under 50% of target are incomplete; 14-day calibration before any recommendation.
 12. **Schema:** created per milestone.
