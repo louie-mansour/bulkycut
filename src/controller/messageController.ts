@@ -1,8 +1,6 @@
 import { Composer, type Context } from "grammy";
 import type { MessageService } from "../service/messageService.js";
 
-// Like an Express router: the controller owns its routes and handlers,
-// and index.ts mounts it on the bot with `bot.use(...)`.
 export function createTelegramController(messages: MessageService): Composer<Context> {
   const router = new Composer<Context>();
 
@@ -13,7 +11,7 @@ export function createTelegramController(messages: MessageService): Composer<Con
       telegramMessageId: ctx.message.message_id,
       text: ctx.message.text,
     });
-    // Returning without replying still acknowledges a repeated update, so Telegram stops resending it.
+    // No response means Telegram resent a message that was already received, so it gets no second reply.
     if (response !== undefined) await ctx.reply(response);
   });
 

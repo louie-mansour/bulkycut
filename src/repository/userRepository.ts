@@ -10,7 +10,6 @@ export type UserRepository = {
 export function createUserRepository(db: Db): UserRepository {
   return {
     async findOrCreate(telegramUserId) {
-      // A no-op update instead of `onConflictDoNothing`, which returns no row when the user exists.
       const [user] = await db
         .insert(users)
         .values({ telegramUserId })

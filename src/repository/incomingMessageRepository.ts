@@ -9,7 +9,6 @@ export type NewIncomingMessageRecord = Pick<
 >;
 
 export type IncomingMessageRepository = {
-  // Resolves to undefined, without writing, when a row with the same telegramUpdateId already exists.
   create(values: NewIncomingMessageRecord): Promise<IncomingMessageRecord | undefined>;
 };
 
@@ -19,7 +18,7 @@ export function createIncomingMessageRepository(db: Db): IncomingMessageReposito
       const [record] = await db
         .insert(incomingMessages)
         .values(values)
-        .onConflictDoNothing({ target: incomingMessages.telegramUpdateId })
+        .onConflictDoNothing({ target: [incomingMessages.userId, incomingMessages.telegramMessageId] })
         .returning();
       return record;
     },

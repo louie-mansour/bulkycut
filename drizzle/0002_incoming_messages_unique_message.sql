@@ -1,0 +1,2 @@
+ALTER TABLE "incoming_messages" DROP CONSTRAINT "incoming_messages_telegram_update_id_unique";--> statement-breakpoint
+ALTER TABLE "incoming_messages" ADD CONSTRAINT "incoming_messages_user_id_telegram_message_id_unique" UNIQUE("user_id","telegram_message_id");

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { UserRepository } from "../repository/userRepository.js";
 import { OWNER_ID, STRANGER_ID, testBot, textMessage } from "./testBot.js";
 
 describe("telegram bot", () => {
@@ -15,7 +16,7 @@ describe("telegram bot", () => {
     ]);
   });
 
-  it("acknowledges a repeated update without replying again", async () => {
+  it("skips a resent message without replying again", async () => {
     const { bot, calls, logLines } = testBot();
 
     await bot.handleUpdate(textMessage(OWNER_ID, "hello", { updateId: 7 }));
@@ -23,7 +24,7 @@ describe("telegram bot", () => {
 
     expect(calls).toHaveLength(1);
     expect(logLines()).toContainEqual(
-      expect.objectContaining({ msg: "Skipped an update that was already processed", updateId: 7 }),
+      expect.objectContaining({ msg: "Skipped a message that was already received", updateId: 7 }),
     );
   });
 
@@ -57,19 +58,18 @@ describe("telegram bot", () => {
     );
   });
 
-  it("logs a failed update with its IDs and sends no reply", async () => {
-    const { bot, calls, logLines } = testBot({
-      users: {
-        async findOrCreate() {
-          throw new Error("database is down");
-        },
-      },
-    });
+  it("logs a failed update with its IDs and asks the owner to send it again", async () => {
+    const { bot, calls, logLines } = testBot({ users: failingUserRepository() });
 
     // grammY only calls bot.catch's handler from its polling loop; handleUpdate alone rethrows.
     await bot.handleUpdate(textMessage(OWNER_ID, "hello")).catch((err) => bot.errorHandler(err));
 
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([
+      {
+        method: "sendMessage",
+        payload: { chat_id: OWNER_ID, text: "Something went wrong handling that message. Please send it again." },
+      },
+    ]);
     expect(logLines()).toContainEqual(
       expect.objectContaining({
         level: 50,
@@ -77,6 +77,24 @@ describe("telegram bot", () => {
         updateId: 1,
         userId: OWNER_ID,
         err: expect.objectContaining({ message: "database is down" }),
+      }),
+    );
+  });
+
+  it("logs a failed error reply instead of throwing, so polling keeps running", async () => {
+    const { bot, logLines } = testBot({ users: failingUserRepository() });
+    bot.api.config.use(async () => {
+      throw new Error("telegram is down");
+    });
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "hello")).catch((err) => bot.errorHandler(err));
+
+    expect(logLines()).toContainEqual(
+      expect.objectContaining({
+        msg: "Could not send the error reply",
+        updateId: 1,
+        userId: OWNER_ID,
+        err: expect.objectContaining({ message: "telegram is down" }),
       }),
     );
   });
@@ -93,3 +111,11 @@ describe("telegram bot", () => {
     expect(logLines()).toContainEqual(expect.objectContaining({ msg: "Ignored update from a non-owner" }));
   });
 });
+
+function failingUserRepository(): UserRepository {
+  return {
+    async findOrCreate() {
+      throw new Error("database is down");
+    },
+  };
+}

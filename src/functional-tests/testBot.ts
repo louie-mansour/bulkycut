@@ -1,8 +1,10 @@
 import type { BotFullInfo, Update } from "grammy/types";
 import { createBot } from "../client/telegramBot.js";
+import { createTelegramController } from "../controller/messageController.js";
 import { createLogger } from "../logger/logger.js";
 import type { IncomingMessageRecord, IncomingMessageRepository } from "../repository/incomingMessageRepository.js";
 import type { UserRepository } from "../repository/userRepository.js";
+import { createMessageService } from "../service/messageService.js";
 
 export const OWNER_ID = 42;
 export const STRANGER_ID = 666;
@@ -22,9 +24,10 @@ export function testBot({
     },
   };
 
+  const messageService = createMessageService({ logger, users: recordedUsers, incomingMessages });
   const bot = createBot(
     { telegramBotToken: "123456:fake-token", ownerTelegramId: OWNER_ID },
-    { logger, users: recordedUsers, incomingMessages },
+    { logger, controller: createTelegramController(messageService) },
     { botInfo },
   );
 
@@ -37,11 +40,15 @@ export function testBot({
   return { bot, calls, findOrCreateCalls, logLines: () => written.map((line) => JSON.parse(line)) };
 }
 
-export function textMessage(fromId: number, text: string, { updateId = 1 }: { updateId?: number } = {}): Update {
+export function textMessage(
+  fromId: number,
+  text: string,
+  { updateId = 1, messageId = updateId }: { updateId?: number; messageId?: number } = {},
+): Update {
   return {
     update_id: updateId,
     message: {
-      message_id: updateId,
+      message_id: messageId,
       date: 0,
       chat: { id: fromId, type: "private", first_name: "u" },
       from: { id: fromId, is_bot: false, first_name: "u" },
@@ -58,12 +65,15 @@ function fakeUserRepository(): UserRepository {
   };
 }
 
-// Mirrors the unique telegram_update_id constraint, so dedupe works without Postgres.
+// Mirrors the unique (user_id, telegram_message_id) constraint, so dedupe works without Postgres.
 function fakeIncomingMessageRepository(): IncomingMessageRepository {
   const records: IncomingMessageRecord[] = [];
   return {
     async create(values) {
-      if (records.some((record) => record.telegramUpdateId === values.telegramUpdateId)) return undefined;
+      const isStored = records.some(
+        (record) => record.userId === values.userId && record.telegramMessageId === values.telegramMessageId,
+      );
+      if (isStored) return undefined;
       const record = { id: records.length + 1, createdAt: new Date(), ...values };
       records.push(record);
       return record;

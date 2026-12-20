@@ -30,7 +30,7 @@ describe("incoming_messages (Postgres)", () => {
     ]);
   });
 
-  dbTest("stores a repeated update once and replies to it once", async ({ db }) => {
+  dbTest("stores a resent message once and replies to it once", async ({ db }) => {
     const { bot, calls } = postgresBot(db);
 
     await bot.handleUpdate(textMessage(OWNER_ID, "hello", { updateId: 9 }));
@@ -40,7 +40,7 @@ describe("incoming_messages (Postgres)", () => {
     expect(calls).toHaveLength(1);
   });
 
-  dbTest("stores a repeated update once even when both copies arrive at the same time", async ({ db }) => {
+  dbTest("stores a resent message once even when both copies arrive at the same time", async ({ db }) => {
     const { bot, calls } = postgresBot(db);
 
     await Promise.all([
@@ -50,6 +50,17 @@ describe("incoming_messages (Postgres)", () => {
 
     expect(await db.select().from(incomingMessages)).toHaveLength(1);
     expect(calls).toHaveLength(1);
+  });
+
+  dbTest("stores a new message whose update ID repeats an old one", async ({ db }) => {
+    const { bot, calls } = postgresBot(db);
+
+    // After a week with no updates, Telegram picks the next update_id at random.
+    await bot.handleUpdate(textMessage(OWNER_ID, "old", { updateId: 9, messageId: 1 }));
+    await bot.handleUpdate(textMessage(OWNER_ID, "new", { updateId: 9, messageId: 2 }));
+
+    expect(await db.select().from(incomingMessages)).toHaveLength(2);
+    expect(calls).toHaveLength(2);
   });
 
   dbTest("stores nothing for a non-owner", async ({ db }) => {

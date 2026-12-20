@@ -48,8 +48,8 @@ As the owner, I want the bot to ignore everyone else, so that nobody else can re
 ### M0.4 Every message is processed exactly once
 As the owner, I want each message handled once even if Telegram resends it, so that nothing is ever logged twice.
 - [x] `incoming_messages` migration
-- [x] Every processed message is stored in `incoming_messages` with its `telegram_update_id` (unique)
-- [x] A repeated `update_id` is acknowledged and skipped
+- [x] Every processed message is stored in `incoming_messages` with its `telegram_update_id` and `telegram_message_id` (unique per user)
+- [x] A resent message (same `telegram_message_id`) is acknowledged and skipped
 - [x] Any message gets the reply `pong · message #N stored`
 
 *PRD: FR-5, §8*
@@ -106,6 +106,7 @@ As the owner, I want to type what I ate and have it logged with its macros, so t
 - [ ] One agent with tools; the agent calls `search_food`, picks a match, and calls `log_food_entries` with `{fdc_id, portion or unit, quantity}`, never macros
 - [ ] Code converts to grams and calculates macros (M1.1)
 - [ ] Entries are saved immediately, with no confirmation step
+- [ ] The `incoming_messages` row and its entries are saved in one transaction, so if handling fails, Telegram's resend is processed instead of skipped as already received
 - [ ] The reply lists each item with quantity, grams and macros, then today's running totals
 
 *PRD: U3, FR-6, FR-7, FR-8, FR-10, §6 principles 1–2*

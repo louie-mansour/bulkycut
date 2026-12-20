@@ -3,7 +3,6 @@ import type { IncomingMessageRepository } from "../repository/incomingMessageRep
 import type { UserRepository } from "../repository/userRepository.js";
 
 export type MessageService = {
-  // Resolves to undefined when the message was already processed, so it gets no second reply.
   handleIncomingMessage(message: IncomingMessage): Promise<string | undefined>;
 };
 
@@ -32,7 +31,10 @@ export function createMessageService({ logger, users, incomingMessages }: Messag
         telegramMessageId: message.telegramMessageId,
       });
       if (!stored) {
-        logger.info("Skipped an update that was already processed");
+        logger.warn(
+          { telegramUpdateId: message.telegramUpdateId, telegramMessageId: message.telegramMessageId },
+          "Skipped a message that was already received",
+        );
         return undefined;
       }
 

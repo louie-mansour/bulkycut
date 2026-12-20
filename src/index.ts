@@ -1,9 +1,11 @@
 import { createBot } from "./client/telegramBot.js";
+import { createTelegramController } from "./controller/messageController.js";
 import { createDb } from "./db/client.js";
 import { createIncomingMessageRepository } from "./repository/incomingMessageRepository.js";
 import { createUserRepository } from "./repository/userRepository.js";
 import { ConfigError, parseConfig, type Config } from "./config/config.js";
 import { createLogger } from "./logger/logger.js";
+import { createMessageService } from "./service/messageService.js";
 
 // --- Config ---
 // Fail fast (M0.2): a bad env stops the app here, before anything connects.
@@ -30,11 +32,12 @@ try {
 logger.info("Connected to Postgres");
 
 // --- App ---
-const bot = createBot(config, {
+const messageService = createMessageService({
   logger,
   users: createUserRepository(db),
   incomingMessages: createIncomingMessageRepository(db),
 });
+const bot = createBot(config, { logger, controller: createTelegramController(messageService) });
 
 // --- Lifecycle ---
 async function shutdown(signal: string) {

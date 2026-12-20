@@ -58,7 +58,7 @@ Priority: **P0** = MVP, **P1** = shortly after MVP, **P2** = nice to have.
 - **FR-2 (P0):** Download voice notes using the Telegram Bot API `getFile` method (they arrive as OGG/Opus files) and send them to a speech-to-text (STT) service.
 - **FR-3 (P0):** Start every reply to a voice note with the transcript (`🎤 "…"`), so transcription mistakes are visible.
 - **FR-4 (P0):** Ignore messages from any Telegram user ID except the configured owner. Give no reply, and log the attempt.
-- **FR-5 (P0):** Never process the same message twice. Deduplicate on Telegram's `update_id`, because Telegram resends webhook updates that aren't acknowledged.
+- **FR-5 (P0):** Never process the same message twice. Deduplicate on Telegram's `message_id` (unique per user), because Telegram resends webhook updates that aren't acknowledged. Not on `update_id`: after a week with no updates, Telegram picks the next `update_id` at random, so an old one can repeat.
 
 ### 4.2 Food logging
 - **FR-6 (P0):** The agent extracts every food item along with its **quantity**, **unit**, **meal type** (breakfast, lunch, dinner, snack) and **date**. Meal type comes from what you say, or from the time of day if you don't say. Date defaults to today, and phrases like "yesterday" are understood.
@@ -213,7 +213,7 @@ targets                        -- append-only; the latest effective_from wins
   source (initial|adaptive|manual) · reason · created_at
 
 incoming_messages              -- one row per Telegram message processed
-  id · user_id · telegram_update_id (unique) · telegram_message_id
+  id · user_id · telegram_update_id · telegram_message_id (unique per user)
   input_type (voice|text) · transcript · reply_text · created_at
                                -- reply_text feeds the agent's 6-exchange / 2-hour context
 
@@ -397,7 +397,7 @@ Prices are from third-party comparisons and should be confirmed on each provider
 
 | # | Milestone | Done when |
 |---|---|---|
-| M0 | **Scaffold: "hello world" of every connection** | TypeScript project; `docker compose up` + `npm run dev` is all it takes to run; Drizzle migrations for `users` and `incoming_messages`; Zod-checked env config (fails fast); pino logs; owner guard (others ignored, attempt logged); `update_id` dedupe; owner `users` row created on first message; Vitest wired with one passing test. Over long polling: **any message** → `pong · message #N stored` (Telegram + Postgres); **voice note** → `🎤 "<transcript>"` (Groq); **text** → one-line Haiku 5.5 reply, tokens and latency logged (Claude); **`food <query>`** → top 3 USDA matches with per-100 g macros (USDA). Each provider sits behind its final interface (`Transcriber`, `LlmClient`, `FoodDb`). No HTTP server yet. |
+| M0 | **Scaffold: "hello world" of every connection** | TypeScript project; `docker compose up` + `npm run dev` is all it takes to run; Drizzle migrations for `users` and `incoming_messages`; Zod-checked env config (fails fast); pino logs; owner guard (others ignored, attempt logged); `message_id` dedupe; owner `users` row created on first message; Vitest wired with one passing test. Over long polling: **any message** → `pong · message #N stored` (Telegram + Postgres); **voice note** → `🎤 "<transcript>"` (Groq); **text** → one-line Haiku 5.5 reply, tokens and latency logged (Claude); **`food <query>`** → top 3 USDA matches with per-100 g macros (USDA). Each provider sits behind its final interface (`Transcriber`, `LlmClient`, `FoodDb`). No HTTP server yet. |
 | M1 | **Text food logging** | Agent + batched `search_food` (USDA) + `log_food_entries` (portion → grams in code) + reply with totals + voice/text undo (`undo_message`); `food_entries` and `food_cache` migrations; unit tests for the math; first 20 evaluation cases |
 | M2 | **Voice** | The M0 Groq `Transcriber` feeds the agent; vocabulary hint; transcript shown in replies; latency per stage logged |
 | M3 | **Profile, targets, weight** | `/start` onboarding, initial targets, weigh-ins with trend, Q&A tools, corrections; `targets` and `weigh_ins` migrations |
