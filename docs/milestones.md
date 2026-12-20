@@ -56,10 +56,10 @@ As the owner, I want each message handled once even if Telegram resends it, so t
 
 ### M0.5 Voice notes are transcribed
 As the owner, I want a voice note to come back as text, so that I know transcription works before building on it.
-- [ ] Voice notes are downloaded with `getFile` and sent to Groq Whisper large-v3-turbo behind a `Transcriber` interface
-- [ ] The reply is `🎤 "<transcript>"`
+- [x] Voice notes are downloaded with `getFile` and sent to Groq Whisper large-v3-turbo behind a `Transcriber` interface
+- [x] The reply is `🎤 "<transcript>"`
 - [ ] Confirm whether Groq accepts OGG/Opus as-is; record the answer (and any conversion needed) in the README
-- [ ] Audio is never written to disk or the database once transcribed
+- [x] Audio is never written to disk or the database once transcribed
 
 *PRD: FR-2, §9.3, NFR-4*
 

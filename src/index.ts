@@ -1,4 +1,6 @@
-import { createBot } from "./client/telegramBot.js";
+import { createGroqTranscriber } from "./client/groq/groqTranscriber.js";
+import { createBot } from "./client/telegram/telegramBot.js";
+import { createTelegramFileClient } from "./client/telegram/telegramFiles.js";
 import { createTelegramController } from "./controller/messageController.js";
 import { createDb } from "./db/client.js";
 import { createIncomingMessageRepository } from "./repository/incomingMessageRepository.js";
@@ -36,8 +38,15 @@ const messageService = createMessageService({
   logger,
   users: createUserRepository(db),
   incomingMessages: createIncomingMessageRepository(db),
+  transcriber: createGroqTranscriber({
+    apiKey: config.groqApiKey,
+    model: config.sttModel,
+    language: config.sttLanguage,
+  }),
+  maxVoiceNoteSeconds: config.maxVoiceNoteSeconds,
 });
-const bot = createBot(config, { logger, controller: createTelegramController(messageService) });
+const controller = createTelegramController(messageService, createTelegramFileClient(config.telegramBotToken));
+const bot = createBot(config, { logger, controller });
 
 // --- Lifecycle ---
 async function shutdown(signal: string) {

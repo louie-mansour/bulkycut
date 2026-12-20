@@ -7,7 +7,7 @@ A single-user Telegram bot for logging food and weight by voice or text. See [do
 Requires Node 24+ and Docker.
 
 ```sh
-cp .env.example .env      # then set TELEGRAM_BOT_TOKEN (your *dev* bot) and OWNER_TELEGRAM_ID
+cp .env.example .env      # then set TELEGRAM_BOT_TOKEN (your *dev* bot), OWNER_TELEGRAM_ID and GROQ_API_KEY
 npm install
 docker compose up -d      # Postgres 17 on localhost:5433
 npm run db:migrate        # apply migrations
@@ -21,6 +21,22 @@ Logs are JSON lines from pino (what Railway expects); `npm run dev` pipes them t
 The bot answers only `OWNER_TELEGRAM_ID`; anyone else gets no reply, and each attempt is logged as a warning with their user ID. Message @userinfobot on Telegram to find your ID.
 
 Use a separate dev bot from @BotFather. Telegram allows only one way of receiving updates per token, so the dev bot (long polling) and the production bot (webhook) must differ.
+
+## Voice notes
+
+Voice notes are transcribed by Groq's `whisper-large-v3-turbo` (`STT_MODEL`) behind the `Transcriber` interface (`src/client/transcriber.ts`). Get a key at console.groq.com/keys.
+
+**Format: no conversion.** Telegram voice notes are Opus audio in an Ogg container. Groq accepts `ogg` (its list: flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm), so the bytes are sent unchanged and no ffmpeg is needed. One catch: Telegram serves them with a `.oga` path, and `oga` is not on Groq's list, so the file is renamed to `voice-note.ogg` before upload.
+
+**Privacy.** Audio is downloaded into memory, sent to Groq, and dropped. It is never written to disk or the database (NFR-4).
+
+**Cost.**
+- Groq charges $0.04 per audio hour for `whisper-large-v3-turbo`. `whisper-large-v3` is $0.111 per hour and not worth the extra for short notes.
+- Every request is billed as at least 10 s, so a 3 s note costs the same as a 10 s one. That's about $0.0001 per note.
+- The free plan should cover single-user use. Its limits (per Groq's docs) are 10 requests/min, 100 requests/day and 7,200 audio seconds/day.
+- A resent voice note is skipped before it is downloaded, so it is never transcribed twice.
+- A note longer than `MAX_VOICE_NOTE_SECONDS` (default 120) is declined without being downloaded.
+- `STT_LANGUAGE` (default `en`) skips language detection, which makes transcription faster and keeps short notes from being detected as the wrong language.
 
 ## Scripts
 

@@ -5,6 +5,7 @@ const validEnv = {
   TELEGRAM_BOT_TOKEN: "123456:ABC-def_ghi",
   DATABASE_URL: "postgres://bulky:bulky@localhost:5433/bulky_cut",
   OWNER_TELEGRAM_ID: "987654321",
+  GROQ_API_KEY: "gsk_abc123",
 };
 
 describe("parseConfig", () => {
@@ -13,6 +14,10 @@ describe("parseConfig", () => {
       telegramBotToken: "123456:ABC-def_ghi",
       databaseUrl: "postgres://bulky:bulky@localhost:5433/bulky_cut",
       ownerTelegramId: 987654321,
+      groqApiKey: "gsk_abc123",
+      sttModel: "whisper-large-v3-turbo",
+      sttLanguage: "en",
+      maxVoiceNoteSeconds: 120,
       logLevel: "info",
     });
   });
@@ -45,6 +50,7 @@ describe("parseConfig", () => {
     expect(err.message).toContain("TELEGRAM_BOT_TOKEN");
     expect(err.message).toContain("DATABASE_URL");
     expect(err.message).toContain("OWNER_TELEGRAM_ID");
+    expect(err.message).toContain("GROQ_API_KEY");
   });
 
   it.each(["@louie", "-123", "12.5", "0"])("rejects %j as an owner Telegram ID", (value) => {
@@ -62,6 +68,31 @@ describe("parseConfig", () => {
     expect(err.message).toContain("DATABASE_URL");
   });
 
+  it("rejects a malformed Groq API key", () => {
+    const err = errorFor({ ...validEnv, GROQ_API_KEY: "sk-openai-key" });
+    expect(err.message).toContain("GROQ_API_KEY");
+  });
+
+  it("accepts an explicit STT model, language and voice note limit", () => {
+    const config = parseConfig({
+      ...validEnv,
+      STT_MODEL: "whisper-large-v3",
+      STT_LANGUAGE: "fr",
+      MAX_VOICE_NOTE_SECONDS: "60",
+    });
+    expect(config).toMatchObject({ sttModel: "whisper-large-v3", sttLanguage: "fr", maxVoiceNoteSeconds: 60 });
+  });
+
+  it("rejects a language that isn't a two-letter code", () => {
+    const err = errorFor({ ...validEnv, STT_LANGUAGE: "English" });
+    expect(err.message).toContain("STT_LANGUAGE");
+  });
+
+  it.each(["0", "-5", "1.5", "two minutes"])("rejects %j as a voice note limit", (value) => {
+    const err = errorFor({ ...validEnv, MAX_VOICE_NOTE_SECONDS: value });
+    expect(err.message).toContain("MAX_VOICE_NOTE_SECONDS");
+  });
+
   it("rejects an unknown log level", () => {
     const err = errorFor({ ...validEnv, LOG_LEVEL: "verbose" });
     expect(err.message).toContain("LOG_LEVEL");
@@ -70,6 +101,11 @@ describe("parseConfig", () => {
   it("never echoes secret values in the error", () => {
     const err = errorFor({ ...validEnv, TELEGRAM_BOT_TOKEN: "secret-value-123" });
     expect(err.message).not.toContain("secret-value-123");
+  });
+
+  it("never echoes the Groq API key in the error", () => {
+    const err = errorFor({ ...validEnv, GROQ_API_KEY: "not-a-groq-secret" });
+    expect(err.message).not.toContain("not-a-groq-secret");
   });
 });
 

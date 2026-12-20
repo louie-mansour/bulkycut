@@ -1,7 +1,7 @@
 import { Bot, type BotConfig, type Context, type Middleware } from "grammy";
-import type { Config } from "../config/config.js";
-import { createOwnerGuard } from "../guard/ownerGuard.js";
-import { withLogContext, type Logger } from "../logger/logger.js";
+import type { Config } from "../../config/config.js";
+import { createOwnerGuard } from "../../guard/ownerGuard.js";
+import { withLogContext, type Logger } from "../../logger/logger.js";
 
 export type BotDependencies = {
   logger: Logger;

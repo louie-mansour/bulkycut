@@ -1,5 +1,7 @@
 import type { BotFullInfo, Update } from "grammy/types";
-import { createBot } from "../client/telegramBot.js";
+import { createBot } from "../client/telegram/telegramBot.js";
+import type { TelegramFileClient } from "../client/telegram/telegramFiles.js";
+import type { Audio, Transcriber } from "../client/groq/transcriber.js";
 import { createTelegramController } from "../controller/messageController.js";
 import { createLogger } from "../logger/logger.js";
 import type { IncomingMessageRecord, IncomingMessageRepository } from "../repository/incomingMessageRepository.js";
@@ -9,10 +11,13 @@ import { createMessageService } from "../service/messageService.js";
 export const OWNER_ID = 42;
 export const STRANGER_ID = 666;
 
+export const VOICE_FILE_PATH = "voice/file_1.oga";
+
 export function testBot({
   users = fakeUserRepository(),
   incomingMessages = fakeIncomingMessageRepository(),
-}: { users?: UserRepository; incomingMessages?: IncomingMessageRepository } = {}) {
+  transcript = "two slices of toast",
+}: { users?: UserRepository; incomingMessages?: IncomingMessageRepository; transcript?: string } = {}) {
   const written: string[] = [];
   const logger = createLogger("info", { write: (line) => void written.push(line) });
 
@@ -24,20 +29,53 @@ export function testBot({
     },
   };
 
-  const messageService = createMessageService({ logger, users: recordedUsers, incomingMessages });
+  const transcribed: Audio[] = [];
+  const transcriber: Transcriber = {
+    async transcribe(audio) {
+      transcribed.push(audio);
+      return transcript;
+    },
+  };
+
+  const downloadedPaths: string[] = [];
+  const files: TelegramFileClient = {
+    async download(filePath) {
+      downloadedPaths.push(filePath);
+      return new Blob(["OggS fake opus"]);
+    },
+  };
+
+  const messageService = createMessageService({
+    logger,
+    users: recordedUsers,
+    incomingMessages,
+    transcriber,
+    maxVoiceNoteSeconds: 120,
+  });
   const bot = createBot(
     { telegramBotToken: "123456:fake-token", ownerTelegramId: OWNER_ID },
-    { logger, controller: createTelegramController(messageService) },
+    { logger, controller: createTelegramController(messageService, files) },
     { botInfo },
   );
 
   const calls: { method: string; payload: unknown }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload });
+    if (method === "getFile") {
+      const { file_id } = payload as { file_id: string };
+      return { ok: true, result: { file_id, file_unique_id: file_id, file_path: VOICE_FILE_PATH } } as never;
+    }
     return { ok: true, result: true } as never;
   });
 
-  return { bot, calls, findOrCreateCalls, logLines: () => written.map((line) => JSON.parse(line)) };
+  return {
+    bot,
+    calls,
+    findOrCreateCalls,
+    transcribed,
+    downloadedPaths,
+    logLines: () => written.map((line) => JSON.parse(line)),
+  };
 }
 
 export function textMessage(
@@ -53,6 +91,31 @@ export function textMessage(
       chat: { id: fromId, type: "private", first_name: "u" },
       from: { id: fromId, is_bot: false, first_name: "u" },
       text,
+    },
+  };
+}
+
+export function voiceMessage(
+  fromId: number,
+  {
+    updateId = 1,
+    messageId = updateId,
+    durationSeconds = 5,
+  }: { updateId?: number; messageId?: number; durationSeconds?: number } = {},
+): Update {
+  return {
+    update_id: updateId,
+    message: {
+      message_id: messageId,
+      date: 0,
+      chat: { id: fromId, type: "private", first_name: "u" },
+      from: { id: fromId, is_bot: false, first_name: "u" },
+      voice: {
+        file_id: "voice-file-id",
+        file_unique_id: "voice-unique-id",
+        duration: durationSeconds,
+        mime_type: "audio/ogg",
+      },
     },
   };
 }

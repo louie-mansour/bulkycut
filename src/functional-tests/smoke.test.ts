@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UserRepository } from "../repository/userRepository.js";
-import { OWNER_ID, STRANGER_ID, testBot, textMessage } from "./testBot.js";
+import { OWNER_ID, STRANGER_ID, testBot, textMessage, VOICE_FILE_PATH, voiceMessage } from "./testBot.js";
 
 describe("telegram bot", () => {
   it("replies to the owner without contacting Telegram", async () => {
@@ -14,6 +14,52 @@ describe("telegram bot", () => {
         payload: { chat_id: OWNER_ID, text: "pong · message #1 stored" },
       },
     ]);
+  });
+
+  it("replies to a voice note with its transcript", async () => {
+    const { bot, calls } = testBot({ transcript: "two slices of toast" });
+
+    await bot.handleUpdate(voiceMessage(OWNER_ID));
+
+    expect(calls).toEqual([
+      { method: "getFile", payload: { file_id: "voice-file-id" } },
+      { method: "sendMessage", payload: { chat_id: OWNER_ID, text: '🎤 "two slices of toast"' } },
+    ]);
+  });
+
+  it("sends the downloaded voice note to the transcriber as .ogg", async () => {
+    const { bot, downloadedPaths, transcribed } = testBot();
+
+    await bot.handleUpdate(voiceMessage(OWNER_ID));
+
+    expect(downloadedPaths).toEqual([VOICE_FILE_PATH]);
+    expect(transcribed).toHaveLength(1);
+    expect(transcribed[0]!.fileName).toBe("voice-note.ogg");
+    expect(await transcribed[0]!.data.text()).toBe("OggS fake opus");
+  });
+
+  it("neither downloads nor transcribes a resent voice note", async () => {
+    const { bot, calls, transcribed } = testBot();
+
+    await bot.handleUpdate(voiceMessage(OWNER_ID, { updateId: 7 }));
+    await bot.handleUpdate(voiceMessage(OWNER_ID, { updateId: 7 }));
+
+    expect(calls.filter((call) => call.method === "getFile")).toHaveLength(1);
+    expect(transcribed).toHaveLength(1);
+  });
+
+  it("declines an over-long voice note without fetching it", async () => {
+    const { bot, calls, transcribed } = testBot();
+
+    await bot.handleUpdate(voiceMessage(OWNER_ID, { durationSeconds: 121 }));
+
+    expect(calls).toEqual([
+      {
+        method: "sendMessage",
+        payload: { chat_id: OWNER_ID, text: "That voice note is 121 s long. Please keep voice notes under 120 s." },
+      },
+    ]);
+    expect(transcribed).toEqual([]);
   });
 
   it("skips a resent message without replying again", async () => {

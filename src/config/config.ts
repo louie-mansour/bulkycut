@@ -4,6 +4,10 @@ export type Config = {
   telegramBotToken: string;
   databaseUrl: string;
   ownerTelegramId: number;
+  groqApiKey: string;
+  sttModel: string;
+  sttLanguage: string;
+  maxVoiceNoteSeconds: number;
   logLevel: z.infer<typeof envSchema>["LOG_LEVEL"];
 };
 
@@ -20,6 +24,10 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     telegramBotToken: data.TELEGRAM_BOT_TOKEN,
     databaseUrl: data.DATABASE_URL,
     ownerTelegramId: data.OWNER_TELEGRAM_ID,
+    groqApiKey: data.GROQ_API_KEY,
+    sttModel: data.STT_MODEL,
+    sttLanguage: data.STT_LANGUAGE,
+    maxVoiceNoteSeconds: data.MAX_VOICE_NOTE_SECONDS,
     logLevel: data.LOG_LEVEL,
   };
 }
@@ -45,6 +53,23 @@ const envSchema = z.object({
         error: "must be your numeric Telegram user ID (message @userinfobot to find it)",
       })
       .transform(Number),
+  ),
+  GROQ_API_KEY: unsetIfEmpty(
+    requiredString().regex(/^gsk_\w+$/, { error: "must be a Groq API key (gsk_…) from console.groq.com/keys" }),
+  ),
+  STT_MODEL: unsetIfEmpty(z.string().default("whisper-large-v3-turbo")),
+  STT_LANGUAGE: unsetIfEmpty(
+    z
+      .string()
+      .regex(/^[a-z]{2}$/, { error: "must be a two-letter ISO-639-1 language code, such as en" })
+      .default("en"),
+  ),
+  MAX_VOICE_NOTE_SECONDS: unsetIfEmpty(
+    z
+      .string()
+      .regex(/^[1-9]\d*$/, { error: "must be a whole number of seconds" })
+      .transform(Number)
+      .default(120),
   ),
   LOG_LEVEL: unsetIfEmpty(
     z
