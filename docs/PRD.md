@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Draft v2 (design review decisions applied, 2026-12-19) |
-| **Date** | 2026-12-19 |
+| **Status** | Draft v3 (v1 uses the AI model's own nutrition knowledge; USDA moved to M7, 2026-12-21) |
+| **Date** | 2026-12-21 |
 | **Owner** | Louie M |
 | **Scope** | Personal, single-user Telegram bot |
 
@@ -11,13 +11,13 @@
 
 ## 1. Summary
 
-Bulky-Cut is a Telegram bot for logging food and body weight by voice. You send a voice note (or text) such as *"This morning I had 2 slices of toast and 200 grams of cottage cheese."* The backend transcribes it. An AI agent then splits the meal into foods and quantities, looks each one up in a nutrition database, and saves the calories and macros. You can also send your morning weight. The app compares your weight trend with what you eat against your goal (bulk, cut or maintain), tells you whether you're on track, and recommends calorie changes.
+Bulky-Cut is a Telegram bot for logging food and body weight by voice. You send a voice note (or text) such as *"This morning I had 2 slices of toast and 200 grams of cottage cheese."* The backend transcribes it. An AI agent then splits the meal into foods and quantities, estimates each one's nutrition values from its own knowledge, and saves the calories and macros. (USDA nutrition database lookup arrives in M7; see §13.) You can also send your morning weight. The app compares your weight trend with what you eat against your goal (bulk, cut or maintain), tells you whether you're on track, and recommends calorie changes.
 
 ## 2. Goals and non-goals
 
 ### Goals
 1. **Low-friction logging.** Logging a meal should take one voice note and no forms.
-2. **Accurate macros.** Numbers come from a nutrition database wherever possible, not from AI guesses.
+2. **Good-enough macros, from tested code.** In v1, the AI model supplies nutrition values per 100 g from its own knowledge, and code does all the arithmetic. The evaluation set (§11) checks those values against USDA reference data. If they drift too far, the USDA lookup (M7) moves forward.
 3. **Running totals.** You can see at any time what you've eaten today against your targets.
 4. **Goal coaching.** Use the weight trend and intake data to say whether you're on pace, and recommend calorie changes based on evidence.
 5. **Cheap to run.** Target under $10/month in total, hosting included.
@@ -30,6 +30,7 @@ Bulky-Cut is a Telegram bot for logging food and body weight by voice. You send 
 - Fiber and other micronutrients (vitamins, minerals, sodium).
 - Pausing the goal for refeeds or diet breaks (see §14, Future).
 - Logging food from photos or barcodes (see §14, Future).
+- Looking foods up in a nutrition database before M7 (USDA FoodData Central, §9.4). Open Food Facts comes later (see §14, Future).
 - Workout tracking.
 - Medical or clinical nutrition advice.
 
@@ -62,9 +63,9 @@ Priority: **P0** = MVP, **P1** = shortly after MVP, **P2** = nice to have.
 
 ### 4.2 Food logging
 - **FR-6 (P0):** The agent extracts every food item along with its **quantity**, **unit**, **meal type** (breakfast, lunch, dinner, snack) and **date**. Meal type comes from what you say, or from the time of day if you don't say. Date defaults to today, and phrases like "yesterday" are understood.
-- **FR-7 (P0):** Search **USDA FoodData Central** for every item in **one batched `search_food` call** (several queries per call), and let the AI pick the best match for each. The AI passes `log_food_entries` a `{fdc_id, portion or unit, quantity}` per item, never macros. **Code** converts to grams: grams stated by the user are used as-is; otherwise code uses USDA's own portion data (for example *1 slice = 28 g*). Only when no USDA portion fits does the AI supply a gram estimate, and the entry is flagged as estimated (`grams_source = llm_estimate`).
-- **FR-8 (P0):** **Code** calculates calories, protein, carbs, fat and alcohol from the database's per-100 g values. Calories include alcohol at 7 kcal/g. The AI never does the arithmetic.
-- **FR-9 (P0):** If no reasonable database match exists, the AI may estimate the macros directly. Those entries are stored with `source = llm_estimate` and marked `≈` in replies.
+- **FR-7 (P0):** **Nutrition values come from the AI model's own knowledge**; v1 has no nutrition database (§9.4). All items go in **one `log_food_entries` call**, which takes per item `{food_name, quantity, unit, grams, grams_stated, per-100 g calories, protein, carbs, fat, alcohol}`. The AI never passes per-portion macros. Grams the user states are used as-is (`grams_source = stated`). Otherwise the AI estimates grams from the portion (for example *1 slice = 28 g*), and the entry is stored with `grams_source = llm_estimate`.
+- **FR-8 (P0):** **Code** calculates the portion's calories, protein, carbs, fat and alcohol by scaling the per-100 g values by grams. The per-100 g calories include alcohol at 7 kcal/g. The AI never does the arithmetic.
+- **FR-9:** *Removed in v3.* Every v1 entry is an AI estimate (`source = llm`), so replies don't mark entries with `≈`. The marker comes back with the USDA lookup in M7.
 - **FR-10 (P0):** **Log immediately; don't ask for confirmation.** Each entry is saved as soon as it's parsed. The reply shows each item, its macros, any assumption made (for example *"assumed whole-wheat toast"*), and today's running totals against targets.
 - **FR-11 (P0):** **Undo/edit, by voice or text only (no buttons).**
   - *"Undo that"* / *"scratch the last one"* calls an `undo_message` tool, which soft-deletes every entry one earlier message logged (by `incoming_message_id`). It targets the most recent message that logged entries unless the agent identifies an earlier one from context (*"undo breakfast"*).
@@ -72,8 +73,8 @@ Priority: **P0** = MVP, **P1** = shortly after MVP, **P2** = nice to have.
   - Undoing a message removes its entries in their current (corrected) state.
 - **FR-12 (P0):** Ask a follow-up question **only** when an estimate is impossible (for example *"I had some of that"*). Vague but estimable inputs such as *"a bowl of pasta"* are logged with the assumption stated.
 - **FR-12a (P0):** A weight given for meat or grains without saying cooked or raw is assumed **cooked**, and the reply says so.
-- **FR-13 (P1):** **Personal foods.** Remember foods you've defined (*"my shake is 2 scoops whey and 300 ml whole milk"*), and check them before searching USDA.
-- **FR-14 (P1):** Fall back to **Open Food Facts** for branded or packaged items USDA doesn't have.
+- **FR-13 (P1):** **Personal foods.** Remember foods you've defined (*"my shake is 2 scoops whey and 300 ml whole milk"*), and use their stored values instead of the AI's estimate.
+- **FR-14:** *Moved to §14 (Future) in v3:* Open Food Facts lookup. USDA lookup is M7.
 
 ### 4.3 Weight logging
 - **FR-15 (P0):** Recognize weigh-ins (*"182.4 this morning"*, *"weighed in at 180"*) and save them in **lbs**, one per day. Logging again on the same day replaces the earlier value.
@@ -104,7 +105,7 @@ You asked whether to store data at the end of the day. **Recommendation: save ev
 | Running totals and *"what's left today?"* | Needs a separate in-memory store anyway | One simple SQL query |
 | Undo or correct an earlier entry | Harder; nothing has been saved yet | Update or soft-delete a row |
 | Late-night snacks and timezone edge cases | Need to decide when the batch closes | Each entry has its own timestamp and `log_date` |
-| Auditing a past estimate | Lost once rolled into totals | Every item is kept with its source and USDA ID |
+| Auditing a past estimate | Lost once rolled into totals | Every item is kept with its per-100 g values and assumptions |
 
 There is no real advantage to batching at the end of the day. Daily totals can be calculated from the rows whenever they're needed. With a single user that's effectively free, and a materialized view (a stored query result) can be added later if ever needed.
 
@@ -117,7 +118,6 @@ There is no real advantage to batching at the end of the day. Daily totals can b
  └──────────────┘    replies     │  1. Auth guard (owner ID) + update dedupe     │
                                  │  2. Voice? → download → STT → transcript      │
                                  │  3. Agent loop (Claude + tools)               │
-                                 │       ├─ search_food (batched) → USDA FDC API │
                                  │       ├─ log_food_entries → Postgres          │
                                  │       ├─ edit/delete_entry→ Postgres          │
                                  │       ├─ undo_message     → Postgres          │
@@ -138,10 +138,10 @@ There is no real advantage to batching at the end of the day. Daily totals can b
 ```
 
 **Key design principles**
-1. **The AI understands the request; code does the arithmetic.** The AI parses language, chooses database matches and writes the replies. Macro calculations, totals, TDEE and trend weight are all deterministic TypeScript functions with unit tests.
+1. **The AI understands the request; code does the arithmetic.** The AI parses language, supplies per-100 g nutrition values and gram estimates, and writes the replies. Macro calculations, totals, TDEE and trend weight are all deterministic TypeScript functions with unit tests.
 2. **One agent with tools, not a hand-written intent router.** Food logs, weigh-ins, corrections and questions all go through one agent, which picks the right tool. Mixed messages like *"182 this morning, and I had oatmeal"* then just work.
 3. **Short conversation memory.** The agent receives the current message, today's entries with their IDs (so it can resolve *"remove the shrimp"*), the profile and targets, and the **last 6 exchanges from at most the past 2 hours** (bot replies are stored in `incoming_messages.reply_text`). It never receives the full chat history. This keeps every request small and cheap, and stops *"remove that"* from reaching back to yesterday.
-4. **Swappable providers.** STT, the AI model and the nutrition database sit behind interfaces (`Transcriber`, `LlmClient`, `FoodDb`) and are chosen by environment variables, so providers can change without code changes.
+4. **Swappable providers.** STT and the AI model sit behind interfaces (`Transcriber`, `LlmClient`) and are chosen by environment variables, so providers can change without code changes. A `FoodDb` interface arrives with the USDA lookup in M7.
 
 ### 6.1 Local vs. Railway
 
@@ -199,7 +199,7 @@ The on-track band is the same for every goal: **±0.1% of body weight per week**
 
 ## 8. Data model (Postgres)
 
-**Tables are created per milestone:** each milestone's migration adds only the tables it uses. M0/M1 create `users`, `incoming_messages`, `food_entries` and `food_cache`; the rest arrive with the milestone that needs them, so open design questions aren't frozen into the schema early.
+**Tables are created per milestone:** each milestone's migration adds only the tables it uses. M0/M1 create `users`, `incoming_messages` and `food_entries`; the rest arrive with the milestone that needs them, so open design questions aren't frozen into the schema early.
 
 ```
 users
@@ -220,10 +220,13 @@ incoming_messages              -- one row per Telegram message processed
 food_entries
   id · user_id · incoming_message_id (fk; used by undo_message) · log_date (local date)
   eaten_at (timestamptz) · meal_type · description (as spoken)
-  food_name (matched) · quantity · unit · grams
-  grams_source (stated|usda_portion|llm_estimate)
+  food_name (as the AI named it) · quantity · unit · grams
+  grams_source (stated|llm_estimate)
+  calories_per_100g · protein_per_100g · carbs_per_100g · fat_per_100g · alcohol_per_100g
+                               -- as supplied by the AI; edits rescale from these without asking it again
   calories · protein_g · carbs_g · fat_g · alcohol_g   -- calories include alcohol at 7 kcal/g
-  source (usda|off|personal|llm_estimate) · source_ref (e.g. FDC id)
+  source (llm|personal)
+                               -- M7 adds grams_source usda_portion, source usda, and source_ref (FDC id)
   assumptions (text) · deleted_at · updated_at · created_at
                                -- corrections update the row in place; deletes are soft
 
@@ -242,7 +245,7 @@ scheduled_runs                 -- idempotency for end-of-day summaries and other
 personal_foods (P1)
   id · user_id · name · aliases[] · grams_per_serving · per-serving macros
 
-food_cache                     -- caches USDA lookups to cut latency and stay within API limits
+food_cache (M7)                -- caches USDA lookups to cut latency and stay within API limits
   query_normalized · fdc_id · payload (jsonb) · fetched_at
 
 llm_usage (P1)                 -- tracks cost
@@ -270,11 +273,11 @@ llm_usage (P1)                 -- tracks cost
 
 ### 9.2 AI model: Claude (Anthropic API)
 
-You asked me to choose and to weigh cost. I recommend **Claude Haiku 5.5** (`claude-haiku-5-5`) as the default model for everything, with the model **and effort** configurable per task by environment variables. Logging and Q&A run at **`low` effort** (Haiku 5.5 defaults to `medium` with adaptive thinking; picking a food match needs little reasoning, and `low` cuts latency toward NFR-1):
+You asked me to choose and to weigh cost. I recommend **Claude Haiku 5.5** (`claude-haiku-5-5`) as the default model for everything, with the model **and effort** configurable per task by environment variables. Logging and Q&A run at **`low` effort** (Haiku 5.5 defaults to `medium` with adaptive thinking; `low` cuts latency toward NFR-1). The evaluation set (§11) decides whether `low` gives accurate enough nutrition values:
 
 | Task | Default model | Why |
 |---|---|---|
-| Food and weight parsing, tool calls, Q&A | **Haiku 5.5** | Built for high-volume extraction and routing; supports tool use; very cheap |
+| Food and weight parsing, nutrition estimates, tool calls, Q&A | **Haiku 5.5** | Built for high-volume extraction and routing; supports tool use; very cheap |
 | Weekly check-in message | Haiku 5.5 (option: Sonnet 5.5) | Code calculates the numbers; the AI only writes them up |
 
 **Pricing** ([Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing)):
@@ -292,12 +295,12 @@ You asked me to choose and to weigh cost. I recommend **Claude Haiku 5.5** (`cla
 
 **Why Claude over OpenAI:**
 - Haiku 5.5 is priced well below comparable models.
-- Claude handles multi-step tool calls reliably (search → pick a match → log).
+- Claude handles multi-step tool calls reliably (log → reply, and later search → pick a match → log).
 - Strict tool use guarantees tool inputs match the JSON schema, so parsed entries never come back malformed.
 
 **The trade-off:** two vendors (Anthropic for the AI, plus an STT provider) instead of one. That's acceptable, because STT sits behind an interface anyway.
 
-**Fallback plan:** if the evaluation set (§11) shows Haiku picking the wrong foods or misjudging portions, first raise the effort (`LLM_EFFORT_LOGGING=medium`), then switch model (`LLM_MODEL_LOGGING=claude-sonnet-5-5`). Both are environment-variable changes, not code. The cost is still well within budget.
+**Fallback plan:** if the evaluation set (§11) shows Haiku misjudging nutrition values or portions, first raise the effort (`LLM_EFFORT_LOGGING=medium`), then switch model (`LLM_MODEL_LOGGING=claude-sonnet-5-5`). Both are environment-variable changes, not code. The cost is still well within budget. If neither passes, move the USDA lookup (M7) forward.
 
 **Prompt caching:** mark the system prompt and tool definitions as cacheable. These are identical on every request, so cache hits make that part almost free. Haiku 5.5's minimum cacheable prompt is 512 tokens, which the system prompt plus tool definitions easily exceed. (Pricing verified against the Haiku 5.5 docs on 2026-12-19.)
 
@@ -319,8 +322,13 @@ At ~10 voice notes a day of ~20 seconds each (~100 minutes a month), **every opt
 Prices are from third-party comparisons and should be confirmed on each provider's pricing page: [convertaudiototext](https://convertaudiototext.com/blog/speech-to-text-api-pricing-2026), [spokenly](https://spokenly.app/blog/free-speech-to-text-apis), [lmmarketcap](https://lmmarketcap.com/openai-whisper-pricing).
 
 ### 9.4 Nutrition data
-- **USDA FoodData Central:** free API key; default limit of **1,000 requests per hour** ([API guide](https://fdc.nal.usda.gov/api-guide)). Search the *Foundation* and *SR Legacy* datasets first for whole foods, then *Branded*. Results are cached in `food_cache`.
-- **Open Food Facts (P1):** free, for packaged goods and barcodes.
+- **v1: the AI model's own knowledge.** The agent supplies per-100 g calories, protein, carbs, fat and alcohol for each food, from what the model learned in training. No external API, key or cache. This gets the app running with one less integration. The cost: no traceable source per entry, and values can drift for unusual foods or preparations. The evaluation set (§11) measures that drift.
+- **M7: USDA FoodData Central** behind a `FoodDb` interface. Free API key, 1,000 requests per hour by default ([API guide](https://fdc.nal.usda.gov/api-guide)); search *Foundation* and *SR Legacy* before *Branded*. Once it's in:
+  - A batched `search_food` tool lets the AI pick a match per item, and `log_food_entries` takes an `fdc_id` instead of AI-supplied values.
+  - Code converts portions to grams using USDA portion data (`grams_source = usda_portion`).
+  - Entries store `source = usda` with the FDC ID. The AI's own values become the fallback when no reasonable match exists, and those entries are marked `≈`.
+  - A `food_cache` table caches lookups.
+- **Later (§14):** Open Food Facts for packaged goods, as a second `FoodDb`.
 
 ### 9.5 Hosting: Railway
 - **Hobby plan: $5/month, which includes $5 of usage** ([Railway docs](https://docs.railway.com/reference/pricing)). A small always-on Node service plus a small Postgres instance should come to about **$5–8/month**.
@@ -337,7 +345,7 @@ Prices are from third-party comparisons and should be confirmed on each provider
 | Railway (service + Postgres) | 5–8 |
 | Claude Haiku 5.5 | ~1 |
 | Groq STT | < 0.25 |
-| USDA FDC | 0 |
+| USDA FDC (from M7) | 0 |
 | **Total** | **≈ $6–10** |
 
 ## 10. Non-functional requirements
@@ -356,8 +364,8 @@ Prices are from third-party comparisons and should be confirmed on each provider
 - **NFR-6, data ownership (P1):** ask *"export my data"* and the bot sends a CSV of all entries and weigh-ins.
 
 ## 11. Testing and quality
-- **Unit tests, written test-first (red → green):** BMR/TDEE, trend EMA, the raw-weigh-in regression, the incomplete-day filter, the calibration and data-quality gates, the adaptive TDEE update, the on-track band, the calorie-change cap, per-100 g → per-portion scaling (including alcohol calories), portion → grams conversion, the day-boundary rollover. Agent and Telegram code is tested afterwards, through the evaluation set and smoke test.
-- **Agent evaluation set:** 40–60 example messages with expected items, grams and macros, run with `npm run eval`. Claude drafts the cases with expected values calculated from USDA data; the owner reviews them and adds 10+ real messages in their own phrasing (*"2 scoops"*, *"a handful"*). Pass criteria:
+- **Unit tests, written test-first (red → green):** BMR/TDEE, trend EMA, the raw-weigh-in regression, the incomplete-day filter, the calibration and data-quality gates, the adaptive TDEE update, the on-track band, the calorie-change cap, per-100 g → per-portion scaling (including alcohol calories), the day-boundary rollover. Agent and Telegram code is tested afterwards, through the evaluation set and smoke test.
+- **Agent evaluation set:** 40–60 example messages with expected items, grams and macros, run with `npm run eval`. Claude drafts the cases with expected values calculated from USDA data, looked up by hand on the FoodData Central website. This makes the eval a measure of how far the model's memory drifts from USDA. The owner reviews them and adds 10+ real messages in their own phrasing (*"2 scoops"*, *"a handful"*). Pass criteria:
   - every food item found in **≥95%** of messages
   - per-message calories within **±15%** of a hand-calculated reference
   - **0** malformed tool calls
@@ -397,17 +405,19 @@ Prices are from third-party comparisons and should be confirmed on each provider
 
 | # | Milestone | Done when |
 |---|---|---|
-| M0 | **Scaffold: "hello world" of every connection** | TypeScript project; `docker compose up` + `npm run dev` is all it takes to run; Drizzle migrations for `users` and `incoming_messages`; Zod-checked env config (fails fast); pino logs; owner guard (others ignored, attempt logged); `message_id` dedupe; owner `users` row created on first message; Vitest wired with one passing test. Over long polling: **any message** → `pong · message #N stored` (Telegram + Postgres); **voice note** → `🎤 "<transcript>"` (Groq); **text** → one-line Haiku 5.5 reply, tokens and latency logged (Claude); **`food <query>`** → top 3 USDA matches with per-100 g macros (USDA). Each provider sits behind its final interface (`Transcriber`, `LlmClient`, `FoodDb`). No HTTP server yet. |
-| M1 | **Text food logging** | Agent + batched `search_food` (USDA) + `log_food_entries` (portion → grams in code) + reply with totals + voice/text undo (`undo_message`); `food_entries` and `food_cache` migrations; unit tests for the math; first 20 evaluation cases |
+| M0 | **Scaffold: "hello world" of every connection** | TypeScript project; `docker compose up` + `npm run dev` is all it takes to run; Drizzle migrations for `users` and `incoming_messages`; Zod-checked env config (fails fast); pino logs; owner guard (others ignored, attempt logged); `message_id` dedupe; owner `users` row created on first message; Vitest wired with one passing test. Over long polling: **any message** → `pong · message #N stored` (Telegram + Postgres); **voice note** → `🎤 "<transcript>"` (Groq); **text** → one-line Haiku 5.5 reply, tokens and latency logged (Claude). Each provider sits behind its final interface (`Transcriber`, `LlmClient`). No HTTP server yet. |
+| M1 | **Text food logging** | Agent + `log_food_entries` (AI-supplied grams and per-100 g values, scaled in code) + reply with totals + voice/text undo (`undo_message`); `food_entries` migration; unit tests for the math; first 20 evaluation cases |
 | M2 | **Voice** | The M0 Groq `Transcriber` feeds the agent; vocabulary hint; transcript shown in replies; latency per stage logged |
 | M3 | **Profile, targets, weight** | `/start` onboarding, initial targets, weigh-ins with trend, Q&A tools, corrections; `targets` and `weigh_ins` migrations |
 | M4 | **Proactive coaching** | End-of-day summary + weekly check-in with adaptive TDEE and voice/text apply (`apply_recommendation`); idempotent scheduler; `check_ins` and `scheduled_runs` migrations |
 | M5 | **Deploy to Railway** | Hono HTTP server, webhook mode, migrations run on deploy, `/healthz`, production bot token, a week of real use |
-| M6 | **P1 polish** | Personal foods, Open Food Facts, voice/text data export, `llm_usage` cost tracking |
+| M6 | **P1 polish** | Personal foods, voice/text data export, `llm_usage` cost tracking |
+| M7 | **USDA nutrition data** | `FoodDb` over USDA FoodData Central; batched `search_food`; `log_food_entries` takes an `fdc_id`; portion → grams from USDA portion data; AI values as the `≈` fallback; `food_cache` migration; evaluation set re-run to compare against v1 (§9.4) |
 
 Before each milestone after M0, a short design review settles what this PRD deliberately leaves open for it (see §15, Deferred).
 
 ## 14. Future (post-v1)
+- **Open Food Facts:** a second `FoodDb` after USDA (M7), for branded and packaged goods.
 - **Photo logging:** send a picture of a plate; Claude vision identifies the foods and estimates portions.
 - **Barcode scanning** via Open Food Facts.
 - **Weekly charts:** weight trend and intake sent as images in Telegram.
@@ -427,14 +437,18 @@ Before each milestone after M0, a short design review settles what this PRD deli
 5. **Refeeds and diet breaks:** post-v1 (§14).
 6. **Buttons and slash commands:** none, except `/start`. Undo and Apply are voice/text tools (FR-11, FR-23a). Text input stays.
 7. **Corrections:** edit rows in place; undo is message-scoped and applies only to messages that logged entries.
-8. **Portion → grams:** done in code from USDA portion data; AI gram estimates are a flagged fallback (FR-7).
+8. **Portion → grams:** stated grams are used as-is; otherwise the AI estimates them, flagged `grams_source = llm_estimate` (FR-7). *(Revised 2026-12-21; USDA portion data was the original plan.)*
 9. **Agent context:** last 6 exchanges within 2 hours, via `incoming_messages.reply_text`.
 10. **Model:** Haiku 5.5 at `low` effort; escalate effort, then model, if the evaluation fails.
 11. **Coaching math:** rates and bands in %bw/wk (±0.1%/wk band); regression on raw weigh-ins; days under 50% of target are incomplete; 14-day calibration before any recommendation.
 12. **Schema:** created per milestone.
 
+### Resolved (2026-12-21)
+13. **Nutrition source for v1:** the AI model's own knowledge, not USDA, to get v1 running sooner. The AI supplies per-100 g values; code still does all the arithmetic. The evaluation set measures accuracy against USDA reference values, USDA arrives in M7, and moves forward if the evaluation fails (§9.2 fallback).
+
 ### Deferred to the design review before the relevant milestone
 - **M3:** the onboarding conversation (order, wording, how by-voice answers are confirmed).
 - **M1–M4:** exact reply wording and formatting.
 - **M5:** Railway setup and cron timing details.
-- **M6:** personal foods, Open Food Facts, data export.
+- **M6:** personal foods, data export.
+- **M7:** how the AI picks among USDA matches, which USDA portions map to which spoken units, and how long cached lookups are kept.

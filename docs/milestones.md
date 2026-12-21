@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Source** | [PRD.md](PRD.md) (Draft v2, 2026-12-19) |
-| **Date** | 2026-12-19 |
+| **Source** | [PRD.md](PRD.md) (Draft v3, 2026-12-21) |
+| **Date** | 2026-12-21 |
 
 This document breaks the PRD's milestones (§13) into user stories with acceptance criteria. "I" is the owner, the bot's only user. Stories marked *(dev)* are technical stories that the owner experiences as the developer, not as the user. Each story lists the PRD sections it implements.
 
@@ -16,7 +16,7 @@ Conventions:
 
 ## M0 — Scaffold: "hello world" of every connection
 
-**Goal:** every external connection (Telegram, Postgres, Groq, Claude, USDA) works end to end over long polling, each behind its final interface. No food logging yet.
+**Goal:** every external connection (Telegram, Postgres, Groq, Claude) works end to end over long polling, each behind its final interface. No food logging yet.
 
 ### M0.1 Run the project locally with one command *(dev)*
 As the developer, I want `docker compose up` and `npm run dev` to be all it takes to run the bot, so that I can start working in seconds.
@@ -70,13 +70,7 @@ As the developer, I want a text message to get a one-line reply from Claude, so 
 
 *PRD: §9.2, NFR-5*
 
-### M0.7 Look up a food in USDA
-As the developer, I want `food <query>` to return the top 3 USDA matches, so that the nutrition database connection is proven.
-- [ ] Calls USDA FoodData Central behind a `FoodDb` interface
-- [ ] Reply lists 3 matches with name, FDC ID and per-100 g calories, protein, carbs, fat
-- [ ] Foundation and SR Legacy are searched before Branded
-
-*PRD: §9.4*
+*M0.7 (USDA lookup) moved to M7 in PRD v3: until then, nutrition values come from the AI model's own knowledge (PRD §9.4).*
 
 ---
 
@@ -94,7 +88,6 @@ As the developer, I want `food <query>` to return the top 3 USDA matches, so tha
 As the developer, I want the macro arithmetic in tested pure functions, so that the AI never does maths and the numbers can be trusted.
 - [ ] Per-100 g → per-portion scaling for calories, protein, carbs, fat and alcohol
 - [ ] Calories include alcohol at 7 kcal/g
-- [ ] Portion → grams: stated grams used as-is; otherwise a USDA portion (e.g. *1 slice = 28 g*); `grams_source` set accordingly
 - [ ] Day boundary: `log_date` in local time with a 3:00 am rollover (1:00 am counts as the previous day)
 - [ ] All written test-first
 
@@ -103,8 +96,8 @@ As the developer, I want the macro arithmetic in tested pure functions, so that 
 ### M1.2 Log a food by text
 As the owner, I want to type what I ate and have it logged with its macros, so that logging takes one message and no forms.
 - [ ] `food_entries` migration
-- [ ] One agent with tools; the agent calls `search_food`, picks a match, and calls `log_food_entries` with `{fdc_id, portion or unit, quantity}`, never macros
-- [ ] Code converts to grams and calculates macros (M1.1)
+- [ ] One agent with tools; the agent calls `log_food_entries` with `{food_name, quantity, unit, grams, grams_stated, per-100 g calories, protein, carbs, fat, alcohol}` per item, from its own knowledge, never per-portion macros
+- [ ] Per-100 g values are stored on the entry; code scales them by grams to get the macros (M1.1)
 - [ ] Entries are saved immediately, with no confirmation step
 - [ ] The `incoming_messages` row and its entries are saved in one transaction, so if handling fails, Telegram's resend is processed instead of skipped as already received
 - [ ] The reply lists each item with quantity, grams and macros, then today's running totals
@@ -115,7 +108,7 @@ As the owner, I want to type what I ate and have it logged with its macros, so t
 As the owner, I want to describe a whole meal or several meals in one message, so that I don't send one message per item.
 - [ ] Every food item is extracted with quantity, unit, meal type and date
 - [ ] Meal type comes from what I say, or from the time of day if I don't say
-- [ ] All items are looked up in **one batched** `search_food` call
+- [ ] All items are logged in **one** `log_food_entries` call
 
 *PRD: U2, FR-6, FR-7*
 
@@ -123,11 +116,10 @@ As the owner, I want to describe a whole meal or several meals in one message, s
 As the owner, I want vague but estimable descriptions logged straight away with the assumption shown, so that I'm not interrupted with questions.
 - [ ] Assumptions appear in the reply (e.g. *"assumed whole-wheat toast"*) and are stored in `assumptions`
 - [ ] Meat or grain weights with no cooked/raw word are assumed **cooked**, and the reply says so
-- [ ] With no fitting USDA portion, the AI estimates grams; stored as `grams_source = llm_estimate`
-- [ ] With no reasonable USDA match, the AI estimates macros; stored as `source = llm_estimate` and marked `≈`
+- [ ] Grams I state are used as-is (`grams_source = stated`); otherwise the AI estimates them from the portion (`grams_source = llm_estimate`)
 - [ ] A follow-up question is asked **only** when an estimate is impossible (*"I had some of that"*)
 
-*PRD: FR-7, FR-9, FR-12, FR-12a*
+*PRD: FR-7, FR-12, FR-12a*
 
 ### M1.5 Log food for an earlier day
 As the owner, I want to say *"yesterday I forgot a protein bar"*, so that my history stays complete.
@@ -162,16 +154,9 @@ As the developer, I want each agent request to be small, cached and retried on f
 
 *PRD: §9.2, NFR-1, NFR-2*
 
-### M1.9 USDA lookups are cached *(dev)*
-As the developer, I want repeated searches served from Postgres, so that replies are faster and stay inside USDA's rate limit.
-- [ ] `food_cache` migration, keyed by normalized query
-- [ ] A cache hit skips the USDA call
-
-*PRD: §8, §9.4*
-
-### M1.10 First 20 evaluation cases *(dev)*
-As the developer, I want `npm run eval` to score the agent on known messages, so that I can change prompts or models without guessing.
-- [ ] 20 cases with expected items, grams and macros, calculated from USDA data
+### M1.9 First 20 evaluation cases *(dev)*
+As the developer, I want `npm run eval` to score the agent on known messages, so that I can change prompts or models without guessing, and know how far the model's nutrition values drift from USDA.
+- [ ] 20 cases with expected items, grams and macros, calculated from USDA data looked up by hand
 - [ ] Reports: items found (target ≥95% of messages), calories within ±15%, malformed tool calls (target 0)
 
 *PRD: §11*
@@ -303,7 +288,7 @@ As the owner, I want *"182 this morning, and I had oatmeal"* to log both, so tha
 As the developer, I want the full evaluation set passing before real use, so that model and prompt choices are backed by evidence.
 - [ ] 40–60 cases, including weigh-ins, corrections, questions and mixed messages
 - [ ] 10+ real messages in my own phrasing (*"2 scoops"*, *"a handful"*)
-- [ ] Passes ≥95% items found, ±15% calories, 0 malformed tool calls; if not, raise effort, then model (§9.2 fallback)
+- [ ] Passes ≥95% items found, ±15% calories, 0 malformed tool calls; if not, raise effort, then model, then bring the nutrition database forward (§9.2 fallback)
 
 *PRD: §11, §9.2*
 
@@ -427,10 +412,10 @@ As the owner, I want to use the production bot for a week, so that I know it's r
 
 ## M6 — P1 polish
 
-**Goal:** faster repeat entries, better coverage of packaged foods, my data in my hands, and visible costs.
+**Goal:** faster repeat entries, my data in my hands, and visible costs.
 
 ### M6.0 Design review *(dev)*
-- [ ] Settle personal foods, Open Food Facts and data export details
+- [ ] Settle personal foods and data export details
 
 *PRD: §15 Deferred*
 
@@ -438,27 +423,71 @@ As the owner, I want to use the production bot for a week, so that I know it's r
 As the owner, I want to define *"my shake is 2 scoops whey and 300 ml whole milk"* and then just say *"my usual shake"*, so that repeat entries are quick and consistent.
 - [ ] `personal_foods` migration
 - [ ] Defining a personal food stores its grams per serving and per-serving macros
-- [ ] Personal foods are checked before USDA; entries use `source = personal`
+- [ ] A personal food's stored values are used instead of the AI's estimate; entries use `source = personal`
 
 *PRD: U11, FR-13*
 
-### M6.2 Find branded and packaged foods
-As the owner, I want packaged items found even when USDA lacks them, so that fewer entries are AI estimates.
-- [ ] Open Food Facts is a fallback `FoodDb` after USDA; entries use `source = off`
-
-*PRD: FR-14, §9.4*
-
-### M6.3 Export my data
+### M6.2 Export my data
 As the owner, I want to say *"export my data"* and get a CSV, so that my data is mine.
 - [ ] The bot sends a CSV of all food entries and weigh-ins as a Telegram document
 
 *PRD: NFR-6*
 
-### M6.4 Track AI costs *(dev)*
+### M6.3 Track AI costs *(dev)*
 As the developer, I want every Claude call recorded with its token counts, so that I can check spending.
 - [ ] `llm_usage` migration; one row per call with model, input, output and cache-read tokens, and purpose
 
 *PRD: NFR-5, §8*
+
+---
+
+## M7 — USDA nutrition data
+
+**Goal:** nutrition values come from USDA FoodData Central instead of the AI model's memory, so every entry traces back to a real record and AI values are only a marked fallback.
+
+### M7.0 Design review *(dev)*
+- [ ] Settle how the AI picks among USDA matches, which USDA portions map to which spoken units, and how long cached lookups are kept
+
+*PRD: §15 Deferred*
+
+### M7.1 Look up a food in USDA *(dev)*
+As the developer, I want USDA search behind a `FoodDb` interface, so that the nutrition database connection is proven before the agent depends on it.
+- [ ] Calls USDA FoodData Central behind a `FoodDb` interface; the API key comes from an env var
+- [ ] Foundation and SR Legacy are searched before Branded
+- [ ] Results include name, FDC ID, per-100 g calories, protein, carbs, fat and alcohol, and USDA portions
+
+*PRD: §9.4*
+
+### M7.2 Portion → grams is correct and tested *(dev)*
+As the developer, I want portions converted to grams in tested pure functions, so that portion sizes come from USDA rather than the AI.
+- [ ] Stated grams used as-is; otherwise a USDA portion (e.g. *1 slice = 28 g*); `grams_source = usda_portion`
+- [ ] With no fitting USDA portion, the AI's gram estimate is used (`grams_source = llm_estimate`)
+- [ ] All written test-first
+
+*PRD: §9.4, §11*
+
+### M7.3 Foods are logged from USDA data
+As the owner, I want my entries based on USDA records, so that the numbers are accurate and auditable.
+- [ ] Migration adds `usda` to `source`, `usda_portion` to `grams_source`, and a `source_ref` column (FDC ID)
+- [ ] The agent calls one batched `search_food` for all items, picks a match per item, and passes `log_food_entries` an `fdc_id` instead of per-100 g values
+- [ ] USDA's per-100 g values are stored on the entry, so M1.1 scaling and M3.7 edits work unchanged
+- [ ] With no reasonable match, the AI's own values are used (`source = llm`) and the entry is marked `≈` in replies
+
+*PRD: §9.4*
+
+### M7.4 USDA lookups are cached *(dev)*
+As the developer, I want repeated searches served from Postgres, so that replies are faster and stay inside USDA's rate limit.
+- [ ] `food_cache` migration, keyed by normalized query
+- [ ] A cache hit skips the USDA call
+
+*PRD: §8, §9.4*
+
+### M7.5 USDA beats memory on the evaluation set *(dev)*
+As the developer, I want the evaluation set re-run after the switch, so that I know USDA actually improved accuracy.
+- [ ] `npm run eval` passes the same criteria as M3.10
+- [ ] Calorie accuracy is compared with the v1 (memory-only) run and the result recorded
+
+*PRD: §11*
 
 ---
 
