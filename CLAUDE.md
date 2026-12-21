@@ -1,5 +1,11 @@
 # CLAUDE.md
 
+## Working in this repo
+
+- **Read narrowly.** Read only the files a task changes and the interfaces they call. Search with grep and read line ranges. Never print whole directories or many files in one command.
+- **PRD:** read only the sections a milestone story cites (e.g. `*PRD: FR-7, §12.1*`), not whole chapters.
+- **Layout:** `src/config` (Zod env), `src/db` (Drizzle schema), `src/client/*` (Telegram, Groq, Anthropic adapters), `src/controller` (grammY routes), `src/service` (message handling), `src/repository` (DB access), `src/model` (pure maths), `src/functional-tests` (bot and DB tests).
+
 ## Code style
 
 - **Order code top-down by abstraction.** Within a file, put the public types first, then the exported entry function, then its errors, then the internals it uses, with the lowest-level helpers at the bottom. A file should read from *what it does* down to *how it does it*.
