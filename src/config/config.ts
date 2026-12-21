@@ -8,6 +8,9 @@ export type Config = {
   sttModel: string;
   sttLanguage: string;
   maxVoiceNoteSeconds: number;
+  anthropicApiKey: string;
+  llmModel: string;
+  llmEffort: z.infer<typeof envSchema>["LLM_EFFORT"];
   logLevel: z.infer<typeof envSchema>["LOG_LEVEL"];
 };
 
@@ -28,6 +31,9 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     sttModel: data.STT_MODEL,
     sttLanguage: data.STT_LANGUAGE,
     maxVoiceNoteSeconds: data.MAX_VOICE_NOTE_SECONDS,
+    anthropicApiKey: data.ANTHROPIC_API_KEY,
+    llmModel: data.LLM_MODEL,
+    llmEffort: data.LLM_EFFORT,
     logLevel: data.LOG_LEVEL,
   };
 }
@@ -70,6 +76,22 @@ const envSchema = z.object({
       .regex(/^[1-9]\d*$/, { error: "must be a whole number of seconds" })
       .transform(Number)
       .default(120),
+  ),
+  ANTHROPIC_API_KEY: unsetIfEmpty(
+    requiredString().regex(/^sk-ant-[\w-]+$/, {
+      error: "must be an Anthropic API key (sk-ant-…) from platform.claude.com",
+    }),
+  ),
+  LLM_MODEL: unsetIfEmpty(
+    z
+      .string()
+      .regex(/^claude-[a-z0-9-]+$/, { error: "must be a Claude model ID, such as claude-haiku-5-5" })
+      .default("claude-haiku-5-5"),
+  ),
+  LLM_EFFORT: unsetIfEmpty(
+    z
+      .enum(["low", "medium", "high", "xhigh", "max"], { error: "must be one of low, medium, high, xhigh, max" })
+      .default("low"),
   ),
   LOG_LEVEL: unsetIfEmpty(
     z

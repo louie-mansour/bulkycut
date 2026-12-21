@@ -1,29 +1,48 @@
 import { describe, expect, it } from "vitest";
 import type { UserRepository } from "../repository/userRepository.js";
-import { OWNER_ID, STRANGER_ID, testBot, textMessage, VOICE_FILE_PATH, voiceMessage } from "./testBot.js";
+import {
+  OWNER_ID,
+  STRANGER_ID,
+  stickerMessage,
+  testBot,
+  textMessage,
+  VOICE_FILE_PATH,
+  voiceMessage,
+} from "./testBot.js";
 
 describe("telegram bot", () => {
-  it("replies to the owner without contacting Telegram", async () => {
-    const { bot, calls } = testBot();
+  it("replies to a text message with Claude's answer", async () => {
+    const { bot, calls, completed } = testBot({ llmReply: "Hi! Tell me what you ate." });
 
     await bot.handleUpdate(textMessage(OWNER_ID, "hello"));
 
+    expect(completed.map((request) => request.userMessage)).toEqual(["hello"]);
     expect(calls).toEqual([
-      {
-        method: "sendMessage",
-        payload: { chat_id: OWNER_ID, text: "pong · message #1 stored" },
-      },
+      { method: "sendMessage", payload: { chat_id: OWNER_ID, text: "Hi! Tell me what you ate." } },
     ]);
   });
 
-  it("replies to a voice note with its transcript", async () => {
-    const { bot, calls } = testBot({ transcript: "two slices of toast" });
+  it("turns away a message that is neither text nor voice", async () => {
+    const { bot, calls, completed, findOrCreateCalls } = testBot();
+
+    await bot.handleUpdate(stickerMessage(OWNER_ID));
+
+    expect(findOrCreateCalls).toEqual([]);
+    expect(completed).toEqual([]);
+    expect(calls).toEqual([
+      { method: "sendMessage", payload: { chat_id: OWNER_ID, text: "I can only read text messages and voice notes." } },
+    ]);
+  });
+
+  it("replies to a voice note with its transcript, then Claude's answer to it", async () => {
+    const { bot, calls, completed } = testBot({ transcript: "two slices of toast", llmReply: "Logged!" });
 
     await bot.handleUpdate(voiceMessage(OWNER_ID));
 
+    expect(completed.map((request) => request.userMessage)).toEqual(["two slices of toast"]);
     expect(calls).toEqual([
       { method: "getFile", payload: { file_id: "voice-file-id" } },
-      { method: "sendMessage", payload: { chat_id: OWNER_ID, text: '🎤 "two slices of toast"' } },
+      { method: "sendMessage", payload: { chat_id: OWNER_ID, text: '🎤 "two slices of toast"\n\nLogged!' } },
     ]);
   });
 

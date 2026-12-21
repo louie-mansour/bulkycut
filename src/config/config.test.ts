@@ -6,6 +6,7 @@ const validEnv = {
   DATABASE_URL: "postgres://bulky:bulky@localhost:5433/bulky_cut",
   OWNER_TELEGRAM_ID: "987654321",
   GROQ_API_KEY: "gsk_abc123",
+  ANTHROPIC_API_KEY: "sk-ant-api03-abc_123",
 };
 
 describe("parseConfig", () => {
@@ -18,6 +19,9 @@ describe("parseConfig", () => {
       sttModel: "whisper-large-v3-turbo",
       sttLanguage: "en",
       maxVoiceNoteSeconds: 120,
+      anthropicApiKey: "sk-ant-api03-abc_123",
+      llmModel: "claude-haiku-5-5",
+      llmEffort: "low",
       logLevel: "info",
     });
   });
@@ -51,6 +55,7 @@ describe("parseConfig", () => {
     expect(err.message).toContain("DATABASE_URL");
     expect(err.message).toContain("OWNER_TELEGRAM_ID");
     expect(err.message).toContain("GROQ_API_KEY");
+    expect(err.message).toContain("ANTHROPIC_API_KEY");
   });
 
   it.each(["@louie", "-123", "12.5", "0"])("rejects %j as an owner Telegram ID", (value) => {
@@ -93,6 +98,26 @@ describe("parseConfig", () => {
     expect(err.message).toContain("MAX_VOICE_NOTE_SECONDS");
   });
 
+  it("rejects a malformed Anthropic API key", () => {
+    const err = errorFor({ ...validEnv, ANTHROPIC_API_KEY: "gsk_wrong_vendor" });
+    expect(err.message).toContain("ANTHROPIC_API_KEY");
+  });
+
+  it("accepts an explicit LLM model and effort", () => {
+    const config = parseConfig({ ...validEnv, LLM_MODEL: "claude-sonnet-5-5", LLM_EFFORT: "medium" });
+    expect(config).toMatchObject({ llmModel: "claude-sonnet-5-5", llmEffort: "medium" });
+  });
+
+  it("rejects a model that isn't a Claude model ID", () => {
+    const err = errorFor({ ...validEnv, LLM_MODEL: "gpt-5" });
+    expect(err.message).toContain("LLM_MODEL");
+  });
+
+  it("rejects an unknown effort", () => {
+    const err = errorFor({ ...validEnv, LLM_EFFORT: "minimal" });
+    expect(err.message).toContain("LLM_EFFORT");
+  });
+
   it("rejects an unknown log level", () => {
     const err = errorFor({ ...validEnv, LOG_LEVEL: "verbose" });
     expect(err.message).toContain("LOG_LEVEL");
@@ -106,6 +131,11 @@ describe("parseConfig", () => {
   it("never echoes the Groq API key in the error", () => {
     const err = errorFor({ ...validEnv, GROQ_API_KEY: "not-a-groq-secret" });
     expect(err.message).not.toContain("not-a-groq-secret");
+  });
+
+  it("never echoes the Anthropic API key in the error", () => {
+    const err = errorFor({ ...validEnv, ANTHROPIC_API_KEY: "not-an-anthropic-secret" });
+    expect(err.message).not.toContain("not-an-anthropic-secret");
   });
 });
 

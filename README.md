@@ -7,7 +7,7 @@ A single-user Telegram bot for logging food and weight by voice or text. See [do
 Requires Node 24+ and Docker.
 
 ```sh
-cp .env.example .env      # then set TELEGRAM_BOT_TOKEN (your *dev* bot), OWNER_TELEGRAM_ID and GROQ_API_KEY
+cp .env.example .env      # then set TELEGRAM_BOT_TOKEN (your *dev* bot), OWNER_TELEGRAM_ID, GROQ_API_KEY and ANTHROPIC_API_KEY
 npm install
 docker compose up -d      # Postgres 17 on localhost:5433
 npm run db:migrate        # apply migrations
@@ -37,6 +37,12 @@ Voice notes are transcribed by Groq's `whisper-large-v3-turbo` (`STT_MODEL`) beh
 - A resent voice note is skipped before it is downloaded, so it is never transcribed twice.
 - A note longer than `MAX_VOICE_NOTE_SECONDS` (default 120) is declined without being downloaded.
 - `STT_LANGUAGE` (default `en`) skips language detection, which makes transcription faster and keeps short notes from being detected as the wrong language.
+
+## Claude
+
+Text messages are answered by Claude behind the `LlmClient` interface (`src/client/anthropic/llmClient.ts`), using the official `@anthropic-ai/sdk`. Create an API key in the Claude Console at platform.claude.com and set `ANTHROPIC_API_KEY`.
+
+- `LLM_MODEL` (default `claude-haiku-5-5`) and `LLM_EFFORT` (default `low`; one of `low`, `medium`, `high`, `xhigh`, `max`) choose the model and effort. Raising effort, then changing model, is the fallback if quality falls short (PRD §9.2).
 
 ## Scripts
 

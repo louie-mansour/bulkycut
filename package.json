@@ -16,6 +16,7 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "drizzle-orm": "^0.45.4",
     "grammy": "^1.48.0",
     "pino": "^10.4.0",

@@ -65,8 +65,8 @@ As the owner, I want a voice note to come back as text, so that I know transcrip
 
 ### M0.6 Claude answers a text message
 As the developer, I want a text message to get a one-line reply from Claude, so that the AI connection and its cost logging are proven.
-- [ ] Calls Haiku 5.5 behind an `LlmClient` interface; model and effort come from env vars
-- [ ] Input tokens, output tokens and latency are logged for every call
+- [x] Calls Haiku 5.5 behind an `LlmClient` interface; model and effort come from env vars
+- [x] Input tokens, output tokens and latency are logged for every call
 
 *PRD: §9.2, NFR-5*
 
@@ -184,7 +184,7 @@ As the developer, I want `npm run eval` to score the agent on known messages, so
 
 ### M2.1 Log food by voice
 As the owner, I want to send a voice note describing what I ate, so that I can log without typing.
-- [ ] The M0 `Transcriber` output feeds the same agent as text
+- [x] The M0 `Transcriber` output feeds the same agent as text
 - [ ] Voice notes and audio files are both accepted
 - [ ] `incoming_messages.input_type` and `transcript` are stored
 
@@ -192,7 +192,7 @@ As the owner, I want to send a voice note describing what I ate, so that I can l
 
 ### M2.2 See what the bot heard
 As the owner, I want every voice reply to start with the transcript, so that I can spot transcription mistakes.
-- [ ] Replies to voice notes start with `🎤 "…"`
+- [x] Replies to voice notes start with `🎤 "…"`
 
 *PRD: FR-3*
 

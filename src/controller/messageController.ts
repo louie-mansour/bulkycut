@@ -1,25 +1,34 @@
-import { Composer, type Context } from "grammy";
+import { Composer, type Context, type Filter } from "grammy";
 import type { TelegramFileClient } from "../client/telegram/telegramFiles.js";
-import type { Audio } from "../client/groq/transcriber.js";
-import type { MessageService } from "../service/messageService.js";
+import type { Audio } from "../client/groq/groqTranscriber.js";
+import type { MessageService, UserInput } from "../service/messageService.js";
 
 export function createTelegramController(messages: MessageService, files: TelegramFileClient): Composer<Context> {
   const router = new Composer<Context>();
 
-  router.on("message", async (ctx) => {
-    const { voice } = ctx.message;
-    const response = await messages.handleIncomingMessage({
-      telegramUserId: ctx.from.id,
-      telegramUpdateId: ctx.update.update_id,
-      telegramMessageId: ctx.message.message_id,
-      text: ctx.message.text,
-      voiceNote: voice && { durationSeconds: voice.duration, download: () => downloadVoiceNote(ctx, files) },
-    });
-    // No response means Telegram resent a message that was already received, so it gets no second reply.
-    if (response !== undefined) await ctx.reply(response);
-  });
+  router.on("message:text", (ctx) => handleMessage(ctx, messages, { type: "text", text: ctx.message.text }));
+
+  router.on("message:voice", (ctx) =>
+    handleMessage(ctx, messages, {
+      type: "voice",
+      voiceNote: { durationSeconds: ctx.message.voice.duration, download: () => downloadVoiceNote(ctx, files) },
+    }),
+  );
+
+  router.on("message", (ctx) => ctx.reply(UNSUPPORTED_MESSAGE_REPLY));
 
   return router;
+}
+
+async function handleMessage(ctx: Filter<Context, "message">, messages: MessageService, input: UserInput) {
+  const response = await messages.handleIncomingMessage({
+    telegramUserId: ctx.from.id,
+    telegramUpdateId: ctx.update.update_id,
+    telegramMessageId: ctx.message.message_id,
+    input,
+  });
+  // No response means Telegram resent a message that was already received, so it gets no second reply.
+  if (response !== undefined) await ctx.reply(response);
 }
 
 async function downloadVoiceNote(ctx: Context, files: TelegramFileClient): Promise<Audio> {
@@ -29,3 +38,5 @@ async function downloadVoiceNote(ctx: Context, files: TelegramFileClient): Promi
   // already Ogg/Opus, so renaming is all the conversion needed.
   return { data: await files.download(file.file_path), fileName: "voice-note.ogg" };
 }
+
+const UNSUPPORTED_MESSAGE_REPLY = "I can only read text messages and voice notes.";

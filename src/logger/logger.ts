@@ -11,9 +11,11 @@ export function createLogger(level: Config["logLevel"], destination?: Destinatio
       "telegramBotToken",
       "databaseUrl",
       "groqApiKey",
+      "anthropicApiKey",
       "*.telegramBotToken",
       "*.databaseUrl",
       "*.groqApiKey",
+      "*.anthropicApiKey",
     ],
     // Must return a fresh object: pino merges each call's fields into whatever mixin returns,
     // so returning the store itself would leak them into every later log line.

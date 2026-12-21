@@ -1,3 +1,4 @@
+import { createAnthropicLlmClient } from "./client/anthropic/anthropicLlmClient.js";
 import { createGroqTranscriber } from "./client/groq/groqTranscriber.js";
 import { createBot } from "./client/telegram/telegramBot.js";
 import { createTelegramFileClient } from "./client/telegram/telegramFiles.js";
@@ -10,7 +11,6 @@ import { createLogger } from "./logger/logger.js";
 import { createMessageService } from "./service/messageService.js";
 
 // --- Config ---
-// Fail fast (M0.2): a bad env stops the app here, before anything connects.
 let config: Config;
 try {
   config = parseConfig(process.env);
@@ -43,6 +43,10 @@ const messageService = createMessageService({
     model: config.sttModel,
     language: config.sttLanguage,
   }),
+  llm: createAnthropicLlmClient(
+    { apiKey: config.anthropicApiKey, model: config.llmModel, effort: config.llmEffort },
+    logger,
+  ),
   maxVoiceNoteSeconds: config.maxVoiceNoteSeconds,
 });
 const controller = createTelegramController(messageService, createTelegramFileClient(config.telegramBotToken));

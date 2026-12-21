@@ -4,7 +4,7 @@ import { incomingMessages, users } from "../db/schema.js";
 import { createIncomingMessageRepository } from "../repository/incomingMessageRepository.js";
 import { createUserRepository } from "../repository/userRepository.js";
 import { dbTest } from "./dbTest.js";
-import { OWNER_ID, STRANGER_ID, testBot, textMessage } from "./testBot.js";
+import { OWNER_ID, STRANGER_ID, stickerMessage, testBot, textMessage } from "./testBot.js";
 
 describe("incoming_messages (Postgres)", () => {
   dbTest("stores each message with its update ID against the owner's users row", async ({ db }) => {
@@ -18,16 +18,12 @@ describe("incoming_messages (Postgres)", () => {
     ]);
   });
 
-  dbTest("numbers each reply with the stored message's ID", async ({ db }) => {
-    const { bot, calls } = postgresBot(db);
+  dbTest("stores nothing for a message that is neither text nor voice", async ({ db }) => {
+    const { bot } = postgresBot(db);
 
-    await bot.handleUpdate(textMessage(OWNER_ID, "one", { updateId: 1 }));
-    await bot.handleUpdate(textMessage(OWNER_ID, "two", { updateId: 2 }));
+    await bot.handleUpdate(stickerMessage(OWNER_ID));
 
-    expect(calls.map((call) => (call.payload as { text: string }).text)).toEqual([
-      "pong · message #1 stored",
-      "pong · message #2 stored",
-    ]);
+    expect(await db.select().from(incomingMessages)).toEqual([]);
   });
 
   dbTest("stores a resent message once and replies to it once", async ({ db }) => {

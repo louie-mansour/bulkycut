@@ -1,4 +1,5 @@
-import type { Audio, Transcriber } from "../client/groq/transcriber.js";
+import type { LlmClient } from "../client/anthropic/anthropicLlmClient.js";
+import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
 import type { Logger } from "../logger/logger.js";
 import type { IncomingMessageRepository } from "../repository/incomingMessageRepository.js";
 import type { UserRepository } from "../repository/userRepository.js";
@@ -11,9 +12,12 @@ export type IncomingMessage = {
   telegramUserId: number;
   telegramUpdateId: number;
   telegramMessageId: number;
-  text: string | undefined;
-  voiceNote: VoiceNote | undefined;
+  input: UserInput;
 };
+
+export type UserInput =
+  | { type: "text"; text: string }
+  | { type: "voice"; voiceNote: VoiceNote };
 
 export type VoiceNote = {
   durationSeconds: number;
@@ -26,6 +30,7 @@ export type MessageServiceDependencies = {
   users: UserRepository;
   incomingMessages: IncomingMessageRepository;
   transcriber: Transcriber;
+  llm: LlmClient;
   maxVoiceNoteSeconds: number;
 };
 
@@ -34,12 +39,16 @@ export function createMessageService({
   users,
   incomingMessages,
   transcriber,
+  llm,
   maxVoiceNoteSeconds,
 }: MessageServiceDependencies): MessageService {
   return {
     async handleIncomingMessage(message) {
+      const { input } = message;
       logger.info(
-        { textLength: message.text?.length, voiceNoteSeconds: message.voiceNote?.durationSeconds },
+        input.type === "text"
+          ? { inputType: input.type, textLength: input.text.length }
+          : { inputType: input.type, voiceNoteSeconds: input.voiceNote.durationSeconds },
         "Incoming message",
       );
       const user = await users.findOrCreate(message.telegramUserId);
@@ -57,18 +66,24 @@ export function createMessageService({
         return undefined;
       }
 
-      if (message.voiceNote) return transcribeVoiceNote(message.voiceNote);
-      return `pong · message #${stored.id} stored`;
+      if (input.type === "text") return await llm.complete({ userMessage: input.text });
+
+      const { voiceNote } = input;
+      if (voiceNote.durationSeconds > maxVoiceNoteSeconds) {
+        const { durationSeconds } = voiceNote;
+        logger.warn({ voiceNoteSeconds: durationSeconds, maxVoiceNoteSeconds }, "Skipped an over-long voice note");
+        return `That voice note is ${durationSeconds} s long. Please keep voice notes under ${maxVoiceNoteSeconds} s.`;
+      }
+
+      const transcript = await transcribeVoiceNote(voiceNote);
+      if (transcript === "") return "🎤 I couldn't hear anything in that voice note.";
+
+      const reply = await llm.complete({ userMessage: transcript });
+      return `🎤 "${transcript}"\n\n${reply}`;
     },
   };
 
   async function transcribeVoiceNote(voiceNote: VoiceNote): Promise<string> {
-    if (voiceNote.durationSeconds > maxVoiceNoteSeconds) {
-      const { durationSeconds } = voiceNote;
-      logger.warn({ voiceNoteSeconds: durationSeconds, maxVoiceNoteSeconds }, "Skipped an over-long voice note");
-      return `That voice note is ${durationSeconds} s long. Please keep voice notes under ${maxVoiceNoteSeconds} s.`;
-    }
-
     const startedAt = performance.now();
     const transcript = await transcriber.transcribe(await voiceNote.download());
     logger.info(
@@ -79,8 +94,6 @@ export function createMessageService({
       },
       "Transcribed a voice note",
     );
-
-    if (transcript === "") return "🎤 I couldn't hear anything in that voice note.";
-    return `🎤 "${transcript}"`;
+    return transcript;
   }
 }

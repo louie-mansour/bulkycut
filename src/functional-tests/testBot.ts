@@ -1,7 +1,8 @@
 import type { BotFullInfo, Update } from "grammy/types";
 import { createBot } from "../client/telegram/telegramBot.js";
 import type { TelegramFileClient } from "../client/telegram/telegramFiles.js";
-import type { Audio, Transcriber } from "../client/groq/transcriber.js";
+import type { LlmClient, LlmRequest } from "../client/anthropic/anthropicLlmClient.js";
+import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
 import { createTelegramController } from "../controller/messageController.js";
 import { createLogger } from "../logger/logger.js";
 import type { IncomingMessageRecord, IncomingMessageRepository } from "../repository/incomingMessageRepository.js";
@@ -17,7 +18,13 @@ export function testBot({
   users = fakeUserRepository(),
   incomingMessages = fakeIncomingMessageRepository(),
   transcript = "two slices of toast",
-}: { users?: UserRepository; incomingMessages?: IncomingMessageRepository; transcript?: string } = {}) {
+  llmReply = "Hi! Tell me what you ate.",
+}: {
+  users?: UserRepository;
+  incomingMessages?: IncomingMessageRepository;
+  transcript?: string;
+  llmReply?: string;
+} = {}) {
   const written: string[] = [];
   const logger = createLogger("info", { write: (line) => void written.push(line) });
 
@@ -37,6 +44,14 @@ export function testBot({
     },
   };
 
+  const completed: LlmRequest[] = [];
+  const llm: LlmClient = {
+    async complete(request) {
+      completed.push(request);
+      return llmReply;
+    },
+  };
+
   const downloadedPaths: string[] = [];
   const files: TelegramFileClient = {
     async download(filePath) {
@@ -50,6 +65,7 @@ export function testBot({
     users: recordedUsers,
     incomingMessages,
     transcriber,
+    llm,
     maxVoiceNoteSeconds: 120,
   });
   const bot = createBot(
@@ -73,6 +89,7 @@ export function testBot({
     calls,
     findOrCreateCalls,
     transcribed,
+    completed,
     downloadedPaths,
     logLines: () => written.map((line) => JSON.parse(line)),
   };
@@ -91,6 +108,27 @@ export function textMessage(
       chat: { id: fromId, type: "private", first_name: "u" },
       from: { id: fromId, is_bot: false, first_name: "u" },
       text,
+    },
+  };
+}
+
+export function stickerMessage(fromId: number, { updateId = 1 }: { updateId?: number } = {}): Update {
+  return {
+    update_id: updateId,
+    message: {
+      message_id: updateId,
+      date: 0,
+      chat: { id: fromId, type: "private", first_name: "u" },
+      from: { id: fromId, is_bot: false, first_name: "u" },
+      sticker: {
+        file_id: "sticker-file-id",
+        file_unique_id: "sticker-unique-id",
+        type: "regular",
+        width: 512,
+        height: 512,
+        is_animated: false,
+        is_video: false,
+      },
     },
   };
 }
