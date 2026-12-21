@@ -79,8 +79,8 @@ As the developer, I want a text message to get a one-line reply from Claude, so 
 **Goal:** I can log meals by text, see the breakdown and today's totals, and undo a message. Targets don't exist yet (they arrive in M3), so totals are shown without "/ target".
 
 ### M1.0 Design review: reply wording *(dev)*
-- [ ] Settle the reply format for food logs and undo (§12 examples as the starting point)
-- [ ] Settle the M1 timezone: until onboarding (M3), `log_date` uses a default timezone from an env var
+- [x] Settle the reply format for food logs and undo (§12 examples as the starting point): code renders it from the saved rows, in one Claude call (PRD §12.1, §15 items 14–15)
+- [x] Settle the M1 timezone: until onboarding (M3), `log_date` uses a default timezone from an env var: `DEFAULT_TIMEZONE`, an IANA name defaulting to `UTC` (PRD §15 item 16)
 
 *PRD: §15 Deferred*
 
@@ -96,13 +96,15 @@ As the developer, I want the macro arithmetic in tested pure functions, so that 
 ### M1.2 Log a food by text
 As the owner, I want to type what I ate and have it logged with its macros, so that logging takes one message and no forms.
 - [ ] `food_entries` migration
-- [ ] One agent with tools; the agent calls `log_food_entries` with `{food_name, quantity, unit, grams, grams_stated, per-100 g calories, protein, carbs, fat, alcohol}` per item, from its own knowledge, never per-portion macros
+- [ ] One agent with tools; the agent calls `log_food_entries` with `{food_name, quantity, unit, grams, grams_stated, meal_type, log_date, assumption, per-100 g calories, protein, carbs, fat, alcohol}` per item, from its own knowledge, never per-portion macros
 - [ ] Per-100 g values are stored on the entry; code scales them by grams to get the macros (M1.1)
 - [ ] Entries are saved immediately, with no confirmation step
 - [ ] The `incoming_messages` row and its entries are saved in one transaction, so if handling fails, Telegram's resend is processed instead of skipped as already received
-- [ ] The reply lists each item with quantity, grams and macros, then today's running totals
+- [ ] The reply lists each item with quantity, grams and macros, then today's running totals, in the §12.1 format
+- [ ] Code renders the reply from the saved rows, with the agent's text (if any) added at the end; logging takes one Claude call, and the tool result isn't sent back
+- [ ] `DEFAULT_TIMEZONE` (IANA, default `UTC`) is added to the Zod config and `.env.example`, and sets `log_date`
 
-*PRD: U3, FR-6, FR-7, FR-8, FR-10, §6 principles 1–2*
+*PRD: U3, FR-6, FR-7, FR-8, FR-10, §6 principles 1–2, §12.1*
 
 ### M1.3 Log several foods and meals in one message
 As the owner, I want to describe a whole meal or several meals in one message, so that I don't send one message per item.
@@ -260,7 +262,7 @@ As the owner, I want to say *"182.4 this morning"*, so that the app can track my
 As the owner, I want each weigh-in reply to show the trend, so that I don't overreact to one reading.
 - [ ] The reply shows the weigh-in, trend weight, change vs. last week's trend, and on-pace status against the target rate
 
-*PRD: FR-16, §7.2, §12*
+*PRD: FR-16, §7.2, §12.2*
 
 ### M3.7 Correct or remove a single entry
 As the owner, I want to say *"make that 3 slices"* or *"remove the shrimp"*, so that small mistakes are easy to fix.
@@ -510,5 +512,5 @@ As the developer, I want the evaluation set re-run after the switch, so that I k
 ## Gaps in the PRD that these stories resolve
 
 1. **Totals before targets exist.** FR-10 says replies show totals against targets, but `targets` arrives in M3. M1 shows totals alone (M1.2); M3.3 adds the targets.
-2. **Timezone before onboarding.** The 3:00 am day boundary needs a timezone, but onboarding is in M3. M1 uses a default timezone from an env var (M1.0); M3.2 switches to the profile value.
+2. **Timezone before onboarding.** The 3:00 am day boundary needs a timezone, but onboarding is in M3. M1 uses `DEFAULT_TIMEZONE` (default `UTC`, M1.0); M3.2 switches to the profile value.
 3. **Undo vs. corrections.** The PRD puts undo in M1 and corrections in M3. Until M3, a wrong entry is fixed by undoing the message and logging it again.

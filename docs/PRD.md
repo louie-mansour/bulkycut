@@ -63,7 +63,7 @@ Priority: **P0** = MVP, **P1** = shortly after MVP, **P2** = nice to have.
 
 ### 4.2 Food logging
 - **FR-6 (P0):** The agent extracts every food item along with its **quantity**, **unit**, **meal type** (breakfast, lunch, dinner, snack) and **date**. Meal type comes from what you say, or from the time of day if you don't say. Date defaults to today, and phrases like "yesterday" are understood.
-- **FR-7 (P0):** **Nutrition values come from the AI model's own knowledge**; v1 has no nutrition database (§9.4). All items go in **one `log_food_entries` call**, which takes per item `{food_name, quantity, unit, grams, grams_stated, per-100 g calories, protein, carbs, fat, alcohol}`. The AI never passes per-portion macros. Grams the user states are used as-is (`grams_source = stated`). Otherwise the AI estimates grams from the portion (for example *1 slice = 28 g*), and the entry is stored with `grams_source = llm_estimate`.
+- **FR-7 (P0):** **Nutrition values come from the AI model's own knowledge**; v1 has no nutrition database (§9.4). All items go in **one `log_food_entries` call**, which takes per item `{food_name, quantity, unit, grams, grams_stated, meal_type, log_date, assumption, per-100 g calories, protein, carbs, fat, alcohol}`. The AI never passes per-portion macros. Grams the user states are used as-is (`grams_source = stated`). Otherwise the AI estimates grams from the portion (for example *1 slice = 28 g*), and the entry is stored with `grams_source = llm_estimate`.
 - **FR-8 (P0):** **Code** calculates the portion's calories, protein, carbs, fat and alcohol by scaling the per-100 g values by grams. The per-100 g calories include alcohol at 7 kcal/g. The AI never does the arithmetic.
 - **FR-9:** *Removed in v3.* Every v1 entry is an AI estimate (`source = llm`), so replies don't mark entries with `≈`. The marker comes back with the USDA lookup in M7.
 - **FR-10 (P0):** **Log immediately; don't ask for confirmation.** Each entry is saved as soon as it's parsed. The reply shows each item, its macros, any assumption made (for example *"assumed whole-wheat toast"*), and today's running totals against targets.
@@ -138,7 +138,7 @@ There is no real advantage to batching at the end of the day. Daily totals can b
 ```
 
 **Key design principles**
-1. **The AI understands the request; code does the arithmetic.** The AI parses language, supplies per-100 g nutrition values and gram estimates, and writes the replies. Macro calculations, totals, TDEE and trend weight are all deterministic TypeScript functions with unit tests.
+1. **The AI understands the request; code does the arithmetic.** The AI parses language, supplies per-100 g nutrition values and gram estimates, and writes free text: follow-up questions, answers to questions, the check-in message. Macro calculations, totals, TDEE and trend weight are all deterministic TypeScript functions with unit tests. Replies to food logs and undo are rendered by code from what was saved (§12.1), so they take one AI call.
 2. **One agent with tools, not a hand-written intent router.** Food logs, weigh-ins, corrections and questions all go through one agent, which picks the right tool. Mixed messages like *"182 this morning, and I had oatmeal"* then just work.
 3. **Short conversation memory.** The agent receives the current message, today's entries with their IDs (so it can resolve *"remove the shrimp"*), the profile and targets, and the **last 6 exchanges from at most the past 2 hours** (bot replies are stored in `incoming_messages.reply_text`). It never receives the full chat history. This keeps every request small and cheap, and stops *"remove that"* from reaching back to yesterday.
 4. **Swappable providers.** STT and the AI model sit behind interfaces (`Transcriber`, `LlmClient`) and are chosen by environment variables, so providers can change without code changes. A `FoodDb` interface arrives with the USDA lookup in M7.
@@ -376,20 +376,80 @@ Prices are from third-party comparisons and should be confirmed on each provider
 
 ## 12. Example interactions
 
-**Food log (voice)**
-> 🎤 *"This morning I had 2 slices of toast and 200 grams of cottage cheese"*
->
-> **Breakfast logged**
-> • Toast, whole wheat · 2 slices (64 g) — 166 kcal · P 8 · C 28 · F 2
-> • Cottage cheese, 2% · 200 g — 162 kcal · P 24 · C 9 · F 4
->
-> **Today:** 328 / 3,100 kcal · P 32/180 · C 37/390 · F 6/85
-> *Assumed whole-wheat bread.*
+### 12.1 Food-log and undo replies (settled in the M1 design review, 2026-12-21)
+
+**How a reply is built: one AI call.** The agent's single response holds its tool call (`log_food_entries` or `undo_message`) and, optionally, a short text. Code runs the tool, renders the reply from the rows it just saved, adds the agent's text, and sends it. The tool result is not sent back to Claude for a second turn. A response that calls only these tools ends the agent loop. Tools whose result the agent must read (`get_summary`, M3) still take a second turn.
+
+**Rules**
+- **Parse mode:** Telegram HTML (`<b>`, `<i>`). Food names and agent text are HTML-escaped.
+- **Groups:** one group per meal and day, in the order the items appear in the tool call. The header is the meal's emoji and name in bold: 🍳 Breakfast, 🥪 Lunch, 🍽️ Dinner, 🍎 Snack. For an entry not logged for today, the day is appended: `· yesterday`, or for older days `· Sat 19 Dec`.
+- **Items:** two lines each, so nothing wraps on a phone.
+  - Line 1: `• <food_name> · <quantity> <unit> (<grams> g)`. The grams in parentheses are left out when the unit is already `g`.
+  - Line 2, indented: `<kcal> kcal · P <protein> · C <carbs> · F <fat>`, followed by `· A <alcohol>` only when the item has alcohol. If Telegram strips plain leading spaces, indent with non-breaking spaces.
+- **Food names:** natural and short, in sentence case, as the agent names them (`Whole-wheat toast`, `Cottage cheese 2%`), not in USDA style.
+- **Numbers:** calories and grams are whole numbers; calories of 1,000 or more get a thousands separator. Quantities are shown as given, with trailing zeros dropped (`1.5 cups`, `2 slices`). The unit is stored in the form that reads right with its quantity (`slices`, not `slice`).
+- **Totals:** one line per day the message touched, oldest first, labelled in bold `Today:`, `Yesterday:` or `Sat 19 Dec:`. They have the same layout as line 2, without targets until M3 (`Today: 328 kcal · P 32 · C 37 · F 6`). M3 adds `/ target` to each number. Alcohol appears in a totals line only when that day has some.
+- **Assumptions:** after the totals, one italic line per entry that has one, as the agent wrote it (`Assumed whole-wheat bread.`, `Assumed cooked weight.`).
+- **Agent text:** last, after a blank line, as the agent wrote it.
+- **Voice:** from M2, a reply to a voice note starts with `🎤 "<transcript>"` and a blank line (FR-3).
+
+**Food log**
+> *"This morning I had 2 slices of toast and 200 grams of cottage cheese"*
+```
+🍳 Breakfast
+• Whole-wheat toast · 2 slices (64 g)
+   166 kcal · P 8 · C 28 · F 2
+• Cottage cheese 2% · 200 g
+   162 kcal · P 24 · C 9 · F 4
+
+Today: 328 kcal · P 32 · C 37 · F 6
+
+Assumed whole-wheat bread.
+```
+
+**Several meals, one for an earlier day, with alcohol**
+> *"Yesterday I forgot a protein bar, and for lunch today I had a chicken wrap and a beer"*
+```
+🍎 Snack · yesterday
+• Protein bar · 1 bar (60 g)
+   210 kcal · P 20 · C 22 · F 7
+
+🥪 Lunch
+• Chicken wrap · 1 wrap (250 g)
+   520 kcal · P 35 · C 48 · F 20
+• Beer · 355 ml (356 g)
+   154 kcal · P 2 · C 13 · F 0 · A 14
+
+Yesterday: 2,640 kcal · P 172 · C 301 · F 88
+Today: 1,002 kcal · P 69 · C 98 · F 26 · A 14
+
+Assumed a regular 5% lager.
+```
+
+**Follow-up question** (an estimate is impossible, so nothing is logged and the reply is the agent's text alone)
+> *"I had some of that"*
+```
+How much did you have? A rough guess like "half a cup" is fine.
+```
 
 **Undo**
-> 🎤 *"Scratch that"*
->
-> ↩️ Removed breakfast (toast, cottage cheese). Today: 0 / 3,100 kcal
+- The header names what was removed. If every removed entry was in one meal group: `↩️ Removed <meal>: <food names>`, with the day before the meal when it isn't today (`↩️ Removed yesterday's snack: protein bar`). Otherwise: `↩️ Removed <n> items: <food name> (<meal>), …`.
+- It's followed by the totals line for each day affected, so an undo that reached further back than intended is visible.
+- With nothing to undo: `Nothing to undo: no food logged yet.`
+
+> *"Scratch that"*
+```
+↩️ Removed breakfast: whole-wheat toast, cottage cheese 2%
+
+Today: 0 kcal · P 0 · C 0 · F 0
+```
+
+**Failure** (Claude still failing after the retries in NFR-2; the transaction rolled back)
+```
+⚠️ I couldn't process that, and nothing was logged. Please send it again.
+```
+
+### 12.2 Later milestones (wording settled in their design reviews)
 
 **Weigh-in**
 > 🎤 *"182.4 this morning"*
@@ -446,9 +506,14 @@ Before each milestone after M0, a short design review settles what this PRD deli
 ### Resolved (2026-12-21)
 13. **Nutrition source for v1:** the AI model's own knowledge, not USDA, to get v1 running sooner. The AI supplies per-100 g values; code still does all the arithmetic. The evaluation set measures accuracy against USDA reference values, USDA arrives in M7, and moves forward if the evaluation fails (§9.2 fallback).
 
+### Resolved (M1 design review, 2026-12-21)
+14. **Who writes food-log and undo replies:** code, from the rows the tool saved. One Claude call per log or undo: the agent's response carries the tool call and any short text, and the tool result isn't sent back for a second turn. Claude writing the reply would need a second request (slower, against NFR-1), and could copy numbers wrong. Letting the agent write SQL through a Postgres MCP server was also considered and rejected: it means several round trips, the AI writing the arithmetic, no input validation, and no single transaction for exactly-once processing (§12.1).
+15. **Reply layout:** Telegram HTML; groups per meal and day; two lines per item; natural food names; totals per day touched; assumptions in italics; agent text last (§12.1).
+16. **M1 timezone:** a `DEFAULT_TIMEZONE` env var (IANA name, such as `America/Toronto`) defaulting to `UTC`, and validated at startup. Until it's set, the 3:00 am rollover happens at 03:00 UTC. From M3, the profile timezone wins and `DEFAULT_TIMEZONE` remains the fallback until onboarding is complete.
+
 ### Deferred to the design review before the relevant milestone
 - **M3:** the onboarding conversation (order, wording, how by-voice answers are confirmed).
-- **M1–M4:** exact reply wording and formatting.
+- **M3–M4:** exact reply wording and formatting for weigh-ins, corrections, answers, summaries and check-ins (M1's is in §12.1).
 - **M5:** Railway setup and cron timing details.
 - **M6:** personal foods, data export.
 - **M7:** how the AI picks among USDA matches, which USDA portions map to which spoken units, and how long cached lookups are kept.
