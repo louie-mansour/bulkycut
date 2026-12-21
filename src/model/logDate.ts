@@ -1,0 +1,28 @@
+const rolloverHour = 3;
+
+export function logDateOf(eatenAt: Date, timeZone: string): string {
+  const local = localDateAndHour(eatenAt, timeZone);
+  // The rollover is compared on the local clock, not by subtracting 3 hours from the
+  // instant: on a DST change the two disagree (3:30 am on spring-forward day is only
+  // two real hours after midnight).
+  return local.hour < rolloverHour ? previousDate(local.date) : local.date;
+}
+
+function localDateAndHour(instant: Date, timeZone: string): { date: string; hour: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(instant);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
+  return { date: `${part("year")}-${part("month")}-${part("day")}`, hour: Number(part("hour")) };
+}
+
+function previousDate(date: string): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}

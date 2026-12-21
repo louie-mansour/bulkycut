@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Source** | [PRD.md](PRD.md) (Draft v3, 2026-12-21) |
+| **Source** | [PRD](prd/README.md) (Draft v3, 2026-12-21) |
 | **Date** | 2026-12-21 |
 
 This document breaks the PRD's milestones (§13) into user stories with acceptance criteria. "I" is the owner, the bot's only user. Stories marked *(dev)* are technical stories that the owner experiences as the developer, not as the user. Each story lists the PRD sections it implements.
@@ -86,10 +86,10 @@ As the developer, I want a text message to get a one-line reply from Claude, so 
 
 ### M1.1 Nutrition math is correct and tested *(dev)*
 As the developer, I want the macro arithmetic in tested pure functions, so that the AI never does maths and the numbers can be trusted.
-- [ ] Per-100 g → per-portion scaling for calories, protein, carbs, fat and alcohol
-- [ ] Calories include alcohol at 7 kcal/g
-- [ ] Day boundary: `log_date` in local time with a 3:00 am rollover (1:00 am counts as the previous day)
-- [ ] All written test-first
+- [x] Per-100 g → per-portion scaling for calories, protein, carbs, fat and alcohol
+- [x] Calories include alcohol at 7 kcal/g
+- [x] Day boundary: `log_date` in local time with a 3:00 am rollover (1:00 am counts as the previous day)
+- [x] All written test-first
 
 *PRD: FR-7, FR-8, §8 Day boundary, §11*
 

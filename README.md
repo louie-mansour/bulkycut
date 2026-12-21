@@ -1,6 +1,6 @@
 # Bulky-Cut
 
-A single-user Telegram bot for logging food and weight by voice or text. See [docs/PRD.md](docs/PRD.md) and [docs/milestones.md](docs/milestones.md).
+A single-user Telegram bot for logging food and weight by voice or text. See [docs/prd/](docs/prd/README.md) and [docs/milestones.md](docs/milestones.md).
 
 ## Run locally
 
