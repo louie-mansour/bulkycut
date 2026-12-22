@@ -12,13 +12,17 @@ import {
 
 describe("telegram bot", () => {
   it("replies to a text message with Claude's answer", async () => {
-    const { bot, calls, completed } = testBot({ llmReply: "Hi! Tell me what you ate." });
+    const { bot, calls, completed } = testBot({ llmResponse: { text: "Hi! Tell me what you ate.", toolCalls: [] } });
 
     await bot.handleUpdate(textMessage(OWNER_ID, "hello"));
 
-    expect(completed.map((request) => request.userMessage)).toEqual(["hello"]);
+    expect(completed).toHaveLength(1);
+    expect(completed[0]!.userMessage).toContain("hello");
     expect(calls).toEqual([
-      { method: "sendMessage", payload: { chat_id: OWNER_ID, text: "Hi! Tell me what you ate." } },
+      {
+        method: "sendMessage",
+        payload: { chat_id: OWNER_ID, text: "Hi! Tell me what you ate.", parse_mode: "HTML" },
+      },
     ]);
   });
 
@@ -35,14 +39,20 @@ describe("telegram bot", () => {
   });
 
   it("replies to a voice note with its transcript, then Claude's answer to it", async () => {
-    const { bot, calls, completed } = testBot({ transcript: "two slices of toast", llmReply: "Logged!" });
+    const { bot, calls, completed } = testBot({
+      transcript: "two slices of toast",
+      llmResponse: { text: "Which bread?", toolCalls: [] },
+    });
 
     await bot.handleUpdate(voiceMessage(OWNER_ID));
 
-    expect(completed.map((request) => request.userMessage)).toEqual(["two slices of toast"]);
+    expect(completed[0]!.userMessage).toContain("two slices of toast");
     expect(calls).toEqual([
       { method: "getFile", payload: { file_id: "voice-file-id" } },
-      { method: "sendMessage", payload: { chat_id: OWNER_ID, text: '🎤 "two slices of toast"\n\nLogged!' } },
+      {
+        method: "sendMessage",
+        payload: { chat_id: OWNER_ID, text: '🎤 "two slices of toast"\n\nWhich bread?', parse_mode: "HTML" },
+      },
     ]);
   });
 
@@ -75,10 +85,59 @@ describe("telegram bot", () => {
     expect(calls).toEqual([
       {
         method: "sendMessage",
-        payload: { chat_id: OWNER_ID, text: "That voice note is 121 s long. Please keep voice notes under 120 s." },
+        payload: {
+          chat_id: OWNER_ID,
+          text: "That voice note is 121 s long. Please keep voice notes under 120 s.",
+          parse_mode: "HTML",
+        },
       },
     ]);
     expect(transcribed).toEqual([]);
+  });
+
+  it("logs a food and replies with its breakdown and today's totals", async () => {
+    const { bot, calls } = testBot({
+      llmResponse: {
+        text: "",
+        toolCalls: [
+          {
+            name: "log_food_entries",
+            input: {
+              entries: [
+                {
+                  food_name: "Cottage cheese 2%",
+                  quantity: 200,
+                  unit: "g",
+                  grams: 200,
+                  grams_stated: true,
+                  meal_type: "breakfast",
+                  calories_per_100g: 81,
+                  protein_per_100g: 12,
+                  carbs_per_100g: 4.5,
+                  fat_per_100g: 2,
+                  alcohol_per_100g: 0,
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "200 g cottage cheese"));
+
+    expect(calls).toEqual([
+      {
+        method: "sendMessage",
+        payload: {
+          chat_id: OWNER_ID,
+          text:
+            "<b>🍳 Breakfast</b>\n• Cottage cheese 2% · 200 g\n\u00a0\u00a0\u00a0162 kcal · P 24 · C 9 · F 4\n\n" +
+            "<b>Today:</b> 162 kcal · P 24 · C 9 · F 4",
+          parse_mode: "HTML",
+        },
+      },
+    ]);
   });
 
   it("skips a resent message without replying again", async () => {

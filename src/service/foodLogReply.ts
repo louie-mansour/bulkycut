@@ -1,0 +1,121 @@
+import { previousDate } from "../model/logDate.js";
+import { sumNutrition, type Nutrition } from "../model/nutrition.js";
+import type { FoodEntryRecord } from "../repository/foodEntryRepository.js";
+import type { MealType } from "./agent.js";
+import { escapeHtml } from "./telegramHtml.js";
+
+export type LoggedEntry = Pick<
+  FoodEntryRecord,
+  | "logDate"
+  | "mealType"
+  | "foodName"
+  | "quantity"
+  | "unit"
+  | "grams"
+  | "assumptions"
+  | "calories"
+  | "proteinG"
+  | "carbsG"
+  | "fatG"
+  | "alcoholG"
+>;
+
+export type FoodLogReplyInput = {
+  // The entries this message logged, in the order the agent listed them.
+  logged: LoggedEntry[];
+  // Every entry on the days `logged` touches, including ones from earlier messages.
+  dayEntries: (Nutrition & Pick<LoggedEntry, "logDate">)[];
+  today: string;
+  agentText: string;
+};
+
+// Renders the food-log reply in Telegram HTML, in the PRD §12.1 format.
+export function renderFoodLogReply({ logged, dayEntries, today, agentText }: FoodLogReplyInput): string {
+  const sections = mealGroups(logged).map((group) =>
+    [mealHeader(group.mealType, group.logDate, today), ...group.entries.flatMap(itemLines)].join("\n"),
+  );
+
+  const touchedDays = [...new Set(logged.map((entry) => entry.logDate))].sort();
+  sections.push(
+    touchedDays
+      .map((day) => {
+        const total = sumNutrition(dayEntries.filter((entry) => entry.logDate === day));
+        return `<b>${totalsLabel(day, today)}:</b> ${macrosLine(total)}`;
+      })
+      .join("\n"),
+  );
+
+  const assumptions = logged.flatMap((entry) => (entry.assumptions ? [`<i>${escapeHtml(entry.assumptions)}</i>`] : []));
+  if (assumptions.length > 0) sections.push(assumptions.join("\n"));
+
+  if (agentText !== "") sections.push(escapeHtml(agentText));
+  return sections.join("\n\n");
+}
+
+const MEAL_HEADERS: Record<MealType, string> = {
+  breakfast: "🍳 Breakfast",
+  lunch: "🥪 Lunch",
+  dinner: "🍽️ Dinner",
+  snack: "🍎 Snack",
+};
+
+// Telegram may strip plain leading spaces, so the second line of an item is indented with non-breaking ones.
+const ITEM_INDENT = "\u00a0\u00a0\u00a0";
+
+type MealGroup = { mealType: MealType; logDate: string; entries: LoggedEntry[] };
+
+function mealGroups(entries: LoggedEntry[]): MealGroup[] {
+  const groups: MealGroup[] = [];
+  for (const entry of entries) {
+    const group = groups.find((g) => g.mealType === entry.mealType && g.logDate === entry.logDate);
+    if (group) group.entries.push(entry);
+    else groups.push({ mealType: entry.mealType, logDate: entry.logDate, entries: [entry] });
+  }
+  return groups;
+}
+
+function mealHeader(mealType: MealType, logDate: string, today: string): string {
+  const header = `<b>${MEAL_HEADERS[mealType]}</b>`;
+  if (logDate === today) return header;
+  return `${header} · ${logDate === previousDate(today) ? "yesterday" : formatDay(logDate)}`;
+}
+
+function itemLines(entry: LoggedEntry): string[] {
+  const grams = entry.unit === "g" ? "" : ` (${Math.round(entry.grams)} g)`;
+  return [
+    `• ${escapeHtml(entry.foodName)} · ${formatQuantity(entry.quantity)} ${escapeHtml(entry.unit)}${grams}`,
+    `${ITEM_INDENT}${macrosLine(entry)}`,
+  ];
+}
+
+function totalsLabel(day: string, today: string): string {
+  if (day === today) return "Today";
+  if (day === previousDate(today)) return "Yesterday";
+  return formatDay(day);
+}
+
+function macrosLine(nutrition: Nutrition): string {
+  const line = `${formatCalories(nutrition.calories)} kcal · P ${Math.round(nutrition.proteinG)} · C ${Math.round(nutrition.carbsG)} · F ${Math.round(nutrition.fatG)}`;
+  const alcohol = Math.round(nutrition.alcoholG);
+  return alcohol > 0 ? `${line} · A ${alcohol}` : line;
+}
+
+function formatCalories(calories: number): string {
+  return Math.round(calories).toLocaleString("en-US");
+}
+
+// Rounds away float noise (0.1 + 0.2) and drops trailing zeros.
+function formatQuantity(quantity: number): string {
+  return String(Number(quantity.toFixed(2)));
+}
+
+function formatDay(date: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  }).formatToParts(new Date(`${date}T00:00:00Z`));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
+  return `${part("weekday")} ${part("day")} ${part("month")}`;
+}

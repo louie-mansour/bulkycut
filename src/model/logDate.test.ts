@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { logDateOf } from "./logDate.js";
+import { logDateOf, previousDate } from "./logDate.js";
 
 const toronto = "America/Toronto";
 
@@ -75,5 +75,12 @@ describe("logDateOf", () => {
 
   it("rejects an unknown timezone", () => {
     expect(() => logDateOf(new Date("2026-12-21T12:00:00Z"), "Mars/Olympus_Mons")).toThrow(RangeError);
+  });
+});
+
+describe("previousDate", () => {
+  it("steps back across a month and a year boundary", () => {
+    expect(previousDate("2026-03-01")).toBe("2026-02-28");
+    expect(previousDate("2027-01-01")).toBe("2026-12-31");
   });
 });

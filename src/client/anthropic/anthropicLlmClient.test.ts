@@ -3,10 +3,15 @@ import { createAnthropicLlmClient, LlmError } from "./anthropicLlmClient.js";
 import { createLogger } from "../../logger/logger.js";
 
 const config = { apiKey: "sk-ant-test", model: "claude-haiku-5-5", effort: "low" } as const;
-const request = { userMessage: "hello" };
+const tool = {
+  name: "log_food_entries",
+  description: "Log foods.",
+  inputSchema: { type: "object" as const, properties: { entries: { type: "array" } } },
+};
+const request = { system: "You log food.", userMessage: "hello", tools: [tool] };
 
 describe("anthropicLlmClient", () => {
-  it("posts the model, effort, prompt and message to the Messages API", async () => {
+  it("posts the model, effort, prompt, message and tools to the Messages API", async () => {
     const anthropic = fakeAnthropic(messageResponse());
 
     await createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
@@ -17,10 +22,17 @@ describe("anthropicLlmClient", () => {
     expect(sent!.headers.get("authorization")).toBe("Bearer sk-ant-test");
     expect(await sent!.json()).toEqual({
       model: "claude-haiku-5-5",
-      max_tokens: 1024,
+      max_tokens: 4096,
       output_config: { effort: "low" },
-      system: expect.stringContaining("one short, friendly line"),
+      system: "You log food.",
       messages: [{ role: "user", content: "hello" }],
+      tools: [
+        {
+          name: "log_food_entries",
+          description: "Log foods.",
+          input_schema: { type: "object", properties: { entries: { type: "array" } } },
+        },
+      ],
     });
   });
 
@@ -36,7 +48,36 @@ describe("anthropicLlmClient", () => {
 
     const reply = await createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
 
-    expect(reply).toBe("Hi there!");
+    expect(reply).toEqual({ text: "Hi there!", toolCalls: [] });
+  });
+
+  it("returns the reply's tool calls alongside its text", async () => {
+    const anthropic = fakeAnthropic(
+      messageResponse({
+        content: [
+          { type: "text", text: "Nice breakfast." },
+          { type: "tool_use", id: "toolu_1", name: "log_food_entries", input: { entries: [] } },
+        ],
+        stop_reason: "tool_use",
+      }),
+    );
+
+    const reply = await createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
+
+    expect(reply).toEqual({ text: "Nice breakfast.", toolCalls: [{ name: "log_food_entries", input: { entries: [] } }] });
+  });
+
+  it("throws when the reply was cut off by max_tokens, so a partial tool call is never used", async () => {
+    const anthropic = fakeAnthropic(
+      messageResponse({
+        content: [{ type: "tool_use", id: "toolu_1", name: "log_food_entries", input: { entries: [] } }],
+        stop_reason: "max_tokens",
+      }),
+    );
+
+    const result = createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
+
+    await expect(result).rejects.toThrow(LlmError);
   });
 
   it("logs tokens and latency for the call, without the message text", async () => {
@@ -65,7 +106,7 @@ describe("anthropicLlmClient", () => {
     expect(written.join("")).not.toContain("hello");
   });
 
-  it("throws when the reply has no text", async () => {
+  it("throws when the reply has neither text nor a tool call", async () => {
     const anthropic = fakeAnthropic(messageResponse({ content: [], stop_reason: "refusal" }));
 
     const result = createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);

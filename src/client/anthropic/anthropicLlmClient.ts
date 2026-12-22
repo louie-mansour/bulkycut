@@ -3,11 +3,29 @@ import type { Config } from "../../config/config.js";
 import type { Logger } from "../../logger/logger.js";
 
 export type LlmClient = {
-  complete(request: LlmRequest): Promise<string>;
+  complete(request: LlmRequest): Promise<LlmResponse>;
 };
 
 export type LlmRequest = {
+  system: string;
   userMessage: string;
+  tools: LlmTool[];
+};
+
+export type LlmTool = {
+  name: string;
+  description: string;
+  inputSchema: { type: "object"; [key: string]: unknown };
+};
+
+export type LlmResponse = {
+  text: string;
+  toolCalls: LlmToolCall[];
+};
+
+export type LlmToolCall = {
+  name: string;
+  input: unknown;
 };
 
 export type AnthropicLlmClientConfig = {
@@ -29,14 +47,19 @@ export function createAnthropicLlmClient(
   });
 
   return {
-    async complete({ userMessage }) {
+    async complete({ system, userMessage, tools }) {
       const startedAt = performance.now();
       const anthropicResponse = await anthropic.messages.create({
         model: config.model,
         max_tokens: REPLY_MAX_TOKENS,
         output_config: { effort: config.effort },
-        system: REPLY_PROMPT,
+        system,
         messages: [{ role: "user", content: userMessage }],
+        tools: tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          input_schema: tool.inputSchema,
+        })),
       });
       logger.info(
         {
@@ -52,12 +75,20 @@ export function createAnthropicLlmClient(
         "Called Claude",
       );
 
-      const responseText = anthropicResponse.content
+      // A tool call cut off by max_tokens arrives with partial input, which must not be saved.
+      if (anthropicResponse.stop_reason === "max_tokens") throw new LlmError("Claude hit max_tokens before finishing");
+
+      const text = anthropicResponse.content
         .flatMap((block) => (block.type === "text" ? [block.text] : []))
         .join("")
         .trim();
-      if (responseText === "") throw new LlmError(`Claude returned no text (stop reason: ${anthropicResponse.stop_reason})`);
-      return responseText;
+      const toolCalls = anthropicResponse.content.flatMap((block) =>
+        block.type === "tool_use" ? [{ name: block.name, input: block.input }] : [],
+      );
+      if (text === "" && toolCalls.length === 0) {
+        throw new LlmError(`Claude returned no text or tool call (stop reason: ${anthropicResponse.stop_reason})`);
+      }
+      return { text, toolCalls };
     },
   };
 }
@@ -68,9 +99,5 @@ export class LlmError extends Error {
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
-const REPLY_PROMPT =
-  "You are Bulky-Cut, a Telegram bot for logging food and body weight, still early in development. " +
-  "Reply to the user's message in one short, friendly line of plain text.";
-
-// Room for Haiku's adaptive thinking as well as the one-line reply, since both count against max_tokens.
-const REPLY_MAX_TOKENS = 1024;
+// Room for Haiku's adaptive thinking as well as a tool call listing several foods, since both count against max_tokens.
+const REPLY_MAX_TOKENS = 4096;

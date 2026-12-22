@@ -11,6 +11,7 @@ export type Config = {
   anthropicApiKey: string;
   llmModel: string;
   llmEffort: z.infer<typeof envSchema>["LLM_EFFORT"];
+  defaultTimeZone: string;
   logLevel: z.infer<typeof envSchema>["LOG_LEVEL"];
 };
 
@@ -34,6 +35,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     anthropicApiKey: data.ANTHROPIC_API_KEY,
     llmModel: data.LLM_MODEL,
     llmEffort: data.LLM_EFFORT,
+    defaultTimeZone: data.DEFAULT_TIMEZONE,
     logLevel: data.LOG_LEVEL,
   };
 }
@@ -93,6 +95,13 @@ const envSchema = z.object({
       .enum(["low", "medium", "high", "xhigh", "max"], { error: "must be one of low, medium, high, xhigh, max" })
       .default("low"),
   ),
+  // Sets log_date until onboarding (M3) stores the user's own timezone.
+  DEFAULT_TIMEZONE: unsetIfEmpty(
+    z
+      .string()
+      .refine(isTimeZone, { error: "must be an IANA timezone name, such as Europe/London or UTC" })
+      .default("UTC"),
+  ),
   LOG_LEVEL: unsetIfEmpty(
     z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"], {
@@ -110,6 +119,15 @@ function requiredString() {
   return z.string({
     error: (issue) => (issue.input === undefined ? "is required" : "must be a string"),
   });
+}
+
+function isTimeZone(value: string) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function emptyToUndefined(value: unknown) {

@@ -8,6 +8,12 @@ export function logDateOf(eatenAt: Date, timeZone: string): string {
   return local.hour < rolloverHour ? previousDate(local.date) : local.date;
 }
 
+export function previousDate(date: string): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}
+
 function localDateAndHour(instant: Date, timeZone: string): { date: string; hour: number } {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -19,10 +25,4 @@ function localDateAndHour(instant: Date, timeZone: string): { date: string; hour
   }).formatToParts(instant);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
   return { date: `${part("year")}-${part("month")}-${part("day")}`, hour: Number(part("hour")) };
-}
-
-function previousDate(date: string): string {
-  const day = new Date(`${date}T00:00:00Z`);
-  day.setUTCDate(day.getUTCDate() - 1);
-  return day.toISOString().slice(0, 10);
 }

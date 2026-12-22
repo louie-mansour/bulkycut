@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { AgentError } from "./agent.js";
 import { createMessageService, type IncomingMessage, type UserInput, type VoiceNote } from "./messageService.js";
-import type { LlmClient, LlmRequest } from "../client/anthropic/anthropicLlmClient.js";
+import type { LlmClient, LlmRequest, LlmResponse } from "../client/anthropic/anthropicLlmClient.js";
 import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
 import { createLogger } from "../logger/logger.js";
+import type {
+  FoodEntryRecord,
+  FoodEntryRepository,
+  NewFoodEntryRecord,
+} from "../repository/foodEntryRepository.js";
 import type { IncomingMessageRepository, NewIncomingMessageRecord } from "../repository/incomingMessageRepository.js";
 import type { UserRepository } from "../repository/userRepository.js";
 
@@ -25,18 +31,24 @@ describe("messageService", () => {
   });
 
   describe("text messages", () => {
-    it("replies with Claude's answer", async () => {
-      const messages = messageService({ llmReply: "Hey! Ready when you are." });
-      const reply = await messages.service.handleIncomingMessage(incoming({ input: text("hi") }));
-      expect(reply).toBe("Hey! Ready when you are.");
+    it("replies with the agent's text, HTML-escaped, when nothing is logged", async () => {
+      const messages = messageService({ llmResponse: { text: "How much did you have? <½ cup?>", toolCalls: [] } });
+      const reply = await messages.service.handleIncomingMessage(incoming({ input: text("I had some of that") }));
+      expect(reply).toBe("How much did you have? &lt;½ cup?&gt;");
+      expect(messages.foodEntryCreateCalls).toEqual([]);
     });
 
-    it("sends the text to Claude with a one-line reply prompt", async () => {
+    it("sends the text to Claude with the local time, today's log_date and the log_food_entries tool", async () => {
       const messages = messageService();
-      await messages.service.handleIncomingMessage(incoming({ input: text("two eggs") }));
-      expect(messages.completeCalls).toEqual([
-        { userMessage: "two eggs" },
-      ]);
+      await messages.service.handleIncomingMessage(
+        incoming({ sentAt: new Date("2026-12-21T08:14:00Z"), input: text("two eggs") }),
+      );
+      const [request] = messages.completeCalls;
+      expect(request!.userMessage).toBe(
+        "Local time: Mon, 21 Dec 2026, 08:14 (UTC)\nToday's log_date: 2026-12-21\n\nMessage:\ntwo eggs",
+      );
+      expect(request!.system).toContain("log_food_entries");
+      expect(request!.tools.map((tool) => tool.name)).toEqual(["log_food_entries"]);
     });
 
     it("doesn't call Claude for a resent message", async () => {
@@ -46,17 +58,127 @@ describe("messageService", () => {
     });
   });
 
+  describe("food logging", () => {
+    it("saves each entry with its per-100 g values and the macros scaled by grams", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(toast()) });
+      await messages.service.handleIncomingMessage(
+        incoming({ sentAt: new Date("2026-12-21T08:14:00Z"), input: text("2 slices of toast") }),
+      );
+      expect(messages.foodEntryCreateCalls).toEqual([
+        [
+          {
+            userId: 1,
+            incomingMessageId: 1,
+            logDate: "2026-12-21",
+            eatenAt: new Date("2026-12-21T08:14:00Z"),
+            mealType: "breakfast",
+            foodName: "Whole-wheat toast",
+            quantity: 2,
+            unit: "slices",
+            grams: 64,
+            gramsSource: "llm_estimate",
+            caloriesPer100g: 250,
+            proteinPer100g: 12.5,
+            carbsPer100g: 43.75,
+            fatPer100g: 3.125,
+            alcoholPer100g: 0,
+            calories: 160,
+            proteinG: 8,
+            carbsG: 28,
+            fatG: 2,
+            alcoholG: 0,
+            assumptions: "Assumed whole-wheat bread.",
+          },
+        ],
+      ]);
+    });
+
+    it("marks grams the user stated as stated", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(cottageCheese()) });
+      await messages.service.handleIncomingMessage(incoming({ input: text("200 g cottage cheese") }));
+      expect(messages.foodEntryCreateCalls[0]![0]!.gramsSource).toBe("stated");
+    });
+
+    it("keeps a log_date the agent gives for another day", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(toast({ log_date: "2026-12-20" })) });
+      await messages.service.handleIncomingMessage(incoming({ sentAt: new Date("2026-12-21T08:14:00Z") }));
+      expect(messages.foodEntryCreateCalls[0]![0]!.logDate).toBe("2026-12-20");
+    });
+
+    it("defaults log_date to today, with the 3 am rollover in the default timezone", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(toast()), defaultTimeZone: "America/Toronto" });
+      // 01:00 in Toronto on 22 Dec still counts as 21 Dec.
+      await messages.service.handleIncomingMessage(incoming({ sentAt: new Date("2026-12-22T06:00:00Z") }));
+      expect(messages.foodEntryCreateCalls[0]![0]!.logDate).toBe("2026-12-21");
+    });
+
+    it("replies with the breakdown, today's totals, the assumption and the agent's text", async () => {
+      const messages = messageService({
+        llmResponse: logFoodEntries(toast(), cottageCheese()),
+        llmText: "Solid protein start.",
+      });
+      const reply = await messages.service.handleIncomingMessage(
+        incoming({ sentAt: new Date("2026-12-21T08:14:00Z"), input: text("toast and cottage cheese") }),
+      );
+      expect(reply).toBe(
+        [
+          "<b>🍳 Breakfast</b>",
+          "• Whole-wheat toast · 2 slices (64 g)",
+          `${INDENT}160 kcal · P 8 · C 28 · F 2`,
+          "• Cottage cheese 2% · 200 g",
+          `${INDENT}162 kcal · P 24 · C 9 · F 4`,
+          "",
+          "<b>Today:</b> 322 kcal · P 32 · C 37 · F 6",
+          "",
+          "<i>Assumed whole-wheat bread.</i>",
+          "",
+          "Solid protein start.",
+        ].join("\n"),
+      );
+    });
+
+    it("includes entries from earlier messages in today's totals", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(cottageCheese()) });
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 1 }));
+      const reply = await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2 }));
+      expect(reply).toContain("<b>Today:</b> 324 kcal · P 48 · C 18 · F 8");
+    });
+
+    it("throws, saving nothing, when the tool input is invalid", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(toast({ grams: -5 })) });
+      await expect(messages.service.handleIncomingMessage(incoming())).rejects.toThrow(AgentError);
+      expect(messages.foodEntryCreateCalls).toEqual([]);
+    });
+
+    it("throws when Claude calls an unknown tool", async () => {
+      const messages = messageService({
+        llmResponse: { text: "", toolCalls: [{ name: "delete_everything", input: {} }] },
+      });
+      await expect(messages.service.handleIncomingMessage(incoming())).rejects.toThrow(/unknown tool/);
+    });
+
+    it("saves the message and its entries inside one transaction", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(toast()) });
+      await messages.service.handleIncomingMessage(incoming());
+      expect(messages.writesOutsideTransaction).toBe(0);
+      expect(messages.transactionCount).toBe(1);
+    });
+  });
+
   describe("voice notes", () => {
-    it("replies with the transcript, then Claude's answer", async () => {
-      const messages = messageService({ transcript: "two slices of toast", llmReply: "Logged!" });
+    it("replies with the transcript, HTML-escaped, then the agent's reply", async () => {
+      const messages = messageService({
+        transcript: "two slices of <toast>",
+        llmResponse: { text: "Which bread?", toolCalls: [] },
+      });
       const reply = await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }));
-      expect(reply).toBe('🎤 "two slices of toast"\n\nLogged!');
+      expect(reply).toBe('🎤 "two slices of &lt;toast&gt;"\n\nWhich bread?');
     });
 
     it("sends the transcript to Claude as the user's message", async () => {
       const messages = messageService({ transcript: "two slices of toast" });
       await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }));
-      expect(messages.completeCalls.map((request) => request.userMessage)).toEqual(["two slices of toast"]);
+      expect(messages.completeCalls[0]!.userMessage).toMatch(/Message:\ntwo slices of toast$/);
     });
 
     it("sends the downloaded audio to the transcriber", async () => {
@@ -105,12 +227,30 @@ describe("messageService", () => {
   });
 });
 
+const INDENT = "\u00a0\u00a0\u00a0";
+
 function messageService({
   alreadyStored = false,
   transcript = "hello",
-  llmReply = "Hi!",
+  llmResponse = { text: "Hi!", toolCalls: [] } as LlmResponse,
+  llmText,
   maxVoiceNoteSeconds = 120,
+  defaultTimeZone = "UTC",
+}: {
+  alreadyStored?: boolean;
+  transcript?: string;
+  llmResponse?: LlmResponse;
+  llmText?: string;
+  maxVoiceNoteSeconds?: number;
+  defaultTimeZone?: string;
 } = {}) {
+  let inTransaction = false;
+  let transactionCount = 0;
+  let writesOutsideTransaction = 0;
+  function recordWrite() {
+    if (!inTransaction) writesOutsideTransaction += 1;
+  }
+
   const findOrCreateCalls: number[] = [];
   const users: UserRepository = {
     async findOrCreate(telegramUserId) {
@@ -122,8 +262,29 @@ function messageService({
   const createCalls: NewIncomingMessageRecord[] = [];
   const incomingMessages: IncomingMessageRepository = {
     async create(values) {
+      recordWrite();
       createCalls.push(values);
       return alreadyStored ? undefined : { id: 1, createdAt: new Date(), ...values };
+    },
+  };
+
+  const foodEntryCreateCalls: NewFoodEntryRecord[][] = [];
+  const savedEntries: FoodEntryRecord[] = [];
+  const foodEntries: FoodEntryRepository = {
+    async create(values) {
+      recordWrite();
+      foodEntryCreateCalls.push(values);
+      const created = values.map((value, index) => ({
+        ...value,
+        id: savedEntries.length + index + 1,
+        createdAt: new Date(),
+        assumptions: value.assumptions ?? null,
+      }));
+      savedEntries.push(...created);
+      return created;
+    },
+    async findByLogDates(userId, logDates) {
+      return savedEntries.filter((entry) => entry.userId === userId && logDates.includes(entry.logDate));
     },
   };
 
@@ -139,19 +300,78 @@ function messageService({
   const llm: LlmClient = {
     async complete(request) {
       completeCalls.push(request);
-      return llmReply;
+      return llmText === undefined ? llmResponse : { ...llmResponse, text: llmText };
     },
   };
 
   const service = createMessageService({
     logger: createLogger("silent"),
-    users,
-    incomingMessages,
+    async transaction(work) {
+      transactionCount += 1;
+      inTransaction = true;
+      try {
+        return await work({ users, incomingMessages, foodEntries });
+      } finally {
+        inTransaction = false;
+      }
+    },
     transcriber,
     llm,
     maxVoiceNoteSeconds,
+    defaultTimeZone,
   });
-  return { service, findOrCreateCalls, createCalls, transcribeCalls, completeCalls };
+  return {
+    service,
+    findOrCreateCalls,
+    createCalls,
+    foodEntryCreateCalls,
+    transcribeCalls,
+    completeCalls,
+    get transactionCount() {
+      return transactionCount;
+    },
+    get writesOutsideTransaction() {
+      return writesOutsideTransaction;
+    },
+  };
+}
+
+function logFoodEntries(...entries: Record<string, unknown>[]): LlmResponse {
+  return { text: "", toolCalls: [{ name: "log_food_entries", input: { entries } }] };
+}
+
+function toast(overrides: Record<string, unknown> = {}) {
+  return {
+    food_name: "Whole-wheat toast",
+    quantity: 2,
+    unit: "slices",
+    grams: 64,
+    grams_stated: false,
+    meal_type: "breakfast",
+    assumption: "Assumed whole-wheat bread.",
+    calories_per_100g: 250,
+    protein_per_100g: 12.5,
+    carbs_per_100g: 43.75,
+    fat_per_100g: 3.125,
+    alcohol_per_100g: 0,
+    ...overrides,
+  };
+}
+
+function cottageCheese() {
+  return {
+    food_name: "Cottage cheese 2%",
+    quantity: 200,
+    unit: "g",
+    grams: 200,
+    grams_stated: true,
+    meal_type: "breakfast",
+    calories_per_100g: 81,
+    protein_per_100g: 12,
+    carbs_per_100g: 4.5,
+    fat_per_100g: 2,
+    alcohol_per_100g: 0,
+  };
 }
 
 function incoming(overrides: Partial<IncomingMessage> = {}): IncomingMessage {
@@ -159,6 +379,7 @@ function incoming(overrides: Partial<IncomingMessage> = {}): IncomingMessage {
     telegramUserId: 1,
     telegramUpdateId: 1,
     telegramMessageId: 1,
+    sentAt: new Date("2026-12-21T08:00:00Z"),
     input: text("hello"),
     ...overrides,
   };

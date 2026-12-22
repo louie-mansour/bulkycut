@@ -4,8 +4,7 @@ import { createBot } from "./client/telegram/telegramBot.js";
 import { createTelegramFileClient } from "./client/telegram/telegramFiles.js";
 import { createTelegramController } from "./controller/messageController.js";
 import { createDb } from "./db/client.js";
-import { createIncomingMessageRepository } from "./repository/incomingMessageRepository.js";
-import { createUserRepository } from "./repository/userRepository.js";
+import { createTransaction } from "./repository/transaction.js";
 import { ConfigError, parseConfig, type Config } from "./config/config.js";
 import { createLogger } from "./logger/logger.js";
 import { createMessageService } from "./service/messageService.js";
@@ -36,8 +35,7 @@ logger.info("Connected to Postgres");
 // --- App ---
 const messageService = createMessageService({
   logger,
-  users: createUserRepository(db),
-  incomingMessages: createIncomingMessageRepository(db),
+  transaction: createTransaction(db),
   transcriber: createGroqTranscriber({
     apiKey: config.groqApiKey,
     model: config.sttModel,
@@ -48,6 +46,7 @@ const messageService = createMessageService({
     logger,
   ),
   maxVoiceNoteSeconds: config.maxVoiceNoteSeconds,
+  defaultTimeZone: config.defaultTimeZone,
 });
 const controller = createTelegramController(messageService, createTelegramFileClient(config.telegramBotToken));
 const bot = createBot(config, { logger, controller });

@@ -40,8 +40,10 @@ Voice notes are transcribed by Groq's `whisper-large-v3-turbo` (`STT_MODEL`) beh
 
 ## Claude
 
-Text messages are answered by Claude behind the `LlmClient` interface (`src/client/anthropic/llmClient.ts`), using the official `@anthropic-ai/sdk`. Create an API key in the Claude Console at platform.claude.com and set `ANTHROPIC_API_KEY`.
+Messages and voice transcripts go to one agent (`src/service/agent.ts`) behind the `LlmClient` interface (`src/client/anthropic/anthropicLlmClient.ts`), using the official `@anthropic-ai/sdk`. Create an API key in the Claude Console at platform.claude.com and set `ANTHROPIC_API_KEY`.
 
+- A food log takes one Claude call: the agent calls `log_food_entries` with per-100 g values, code scales them by grams, saves the entries and renders the reply (PRD §12.1).
+- `DEFAULT_TIMEZONE` (IANA name, default `UTC`) sets `log_date`, with a 3:00 am rollover, until onboarding stores your own timezone (M3).
 - `LLM_MODEL` (default `claude-haiku-5-5`) and `LLM_EFFORT` (default `low`; one of `low`, `medium`, `high`, `xhigh`, `max`) choose the model and effort. Raising effort, then changing model, is the fallback if quality falls short (PRD §9.2).
 
 ## Scripts

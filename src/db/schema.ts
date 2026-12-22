@@ -1,4 +1,4 @@
-import { bigint, integer, pgTable, timestamp, unique } from "drizzle-orm/pg-core";
+import { bigint, date, doublePrecision, index, integer, pgEnum, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 // Profile columns (timezone, sex, goal, …) are added by M3.2's migration.
 export const users = pgTable("users", {
@@ -27,4 +27,45 @@ export const incomingMessages = pgTable(
     // user has one chat with the bot.
     unique().on(table.userId, table.telegramMessageId),
   ],
+);
+
+export const mealType = pgEnum("meal_type", ["breakfast", "lunch", "dinner", "snack"]);
+
+// M7 adds usda_portion.
+export const gramsSource = pgEnum("grams_source", ["stated", "llm_estimate"]);
+
+// description and source are added by the milestones that first fill them, deleted_at by M1.6's
+// and updated_at by the corrections milestone's migration.
+export const foodEntries = pgTable(
+  "food_entries",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    incomingMessageId: integer("incoming_message_id")
+      .notNull()
+      .references(() => incomingMessages.id),
+    logDate: date("log_date", { mode: "string" }).notNull(),
+    eatenAt: timestamp("eaten_at", { withTimezone: true }).notNull(),
+    mealType: mealType("meal_type").notNull(),
+    foodName: text("food_name").notNull(),
+    quantity: doublePrecision("quantity").notNull(),
+    unit: text("unit").notNull(),
+    grams: doublePrecision("grams").notNull(),
+    gramsSource: gramsSource("grams_source").notNull(),
+    caloriesPer100g: doublePrecision("calories_per_100g").notNull(),
+    proteinPer100g: doublePrecision("protein_per_100g").notNull(),
+    carbsPer100g: doublePrecision("carbs_per_100g").notNull(),
+    fatPer100g: doublePrecision("fat_per_100g").notNull(),
+    alcoholPer100g: doublePrecision("alcohol_per_100g").notNull(),
+    calories: doublePrecision("calories").notNull(),
+    proteinG: doublePrecision("protein_g").notNull(),
+    carbsG: doublePrecision("carbs_g").notNull(),
+    fatG: doublePrecision("fat_g").notNull(),
+    alcoholG: doublePrecision("alcohol_g").notNull(),
+    assumptions: text("assumptions"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index().on(table.userId, table.logDate)],
 );

@@ -95,14 +95,14 @@ As the developer, I want the macro arithmetic in tested pure functions, so that 
 
 ### M1.2 Log a food by text
 As the owner, I want to type what I ate and have it logged with its macros, so that logging takes one message and no forms.
-- [ ] `food_entries` migration
-- [ ] One agent with tools; the agent calls `log_food_entries` with `{food_name, quantity, unit, grams, grams_stated, meal_type, log_date, assumption, per-100 g calories, protein, carbs, fat, alcohol}` per item, from its own knowledge, never per-portion macros
-- [ ] Per-100 g values are stored on the entry; code scales them by grams to get the macros (M1.1)
-- [ ] Entries are saved immediately, with no confirmation step
-- [ ] The `incoming_messages` row and its entries are saved in one transaction, so if handling fails, Telegram's resend is processed instead of skipped as already received
-- [ ] The reply lists each item with quantity, grams and macros, then today's running totals, in the §12.1 format
-- [ ] Code renders the reply from the saved rows, with the agent's text (if any) added at the end; logging takes one Claude call, and the tool result isn't sent back
-- [ ] `DEFAULT_TIMEZONE` (IANA, default `UTC`) is added to the Zod config and `.env.example`, and sets `log_date`
+- [x] `food_entries` migration
+- [x] One agent with tools; the agent calls `log_food_entries` with `{food_name, quantity, unit, grams, grams_stated, meal_type, log_date, assumption, per-100 g calories, protein, carbs, fat, alcohol}` per item, from its own knowledge, never per-portion macros
+- [x] Per-100 g values are stored on the entry; code scales them by grams to get the macros (M1.1)
+- [x] Entries are saved immediately, with no confirmation step
+- [x] The `incoming_messages` row and its entries are saved in one transaction, so if handling fails, Telegram's resend is processed instead of skipped as already received
+- [x] The reply lists each item with quantity, grams and macros, then today's running totals, in the §12.1 format
+- [x] Code renders the reply from the saved rows, with the agent's text (if any) added at the end; logging takes one Claude call, and the tool result isn't sent back
+- [x] `DEFAULT_TIMEZONE` (IANA, default `UTC`) is added to the Zod config and `.env.example`, and sets `log_date`
 
 *PRD: U3, FR-6, FR-7, FR-8, FR-10, §6 principles 1–2, §12.1*
 

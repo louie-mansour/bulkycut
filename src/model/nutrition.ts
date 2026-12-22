@@ -17,3 +17,16 @@ export function scaleToPortion(per100g: Nutrition, grams: number): Nutrition {
     alcoholG: per100g.alcoholG * factor,
   };
 }
+
+export function sumNutrition(portions: Nutrition[]): Nutrition {
+  return portions.reduce(
+    (total, portion) => ({
+      calories: total.calories + portion.calories,
+      proteinG: total.proteinG + portion.proteinG,
+      carbsG: total.carbsG + portion.carbsG,
+      fatG: total.fatG + portion.fatG,
+      alcoholG: total.alcoholG + portion.alcoholG,
+    }),
+    { calories: 0, proteinG: 0, carbsG: 0, fatG: 0, alcoholG: 0 },
+  );
+}

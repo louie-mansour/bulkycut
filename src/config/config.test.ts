@@ -22,6 +22,7 @@ describe("parseConfig", () => {
       anthropicApiKey: "sk-ant-api03-abc_123",
       llmModel: "claude-haiku-5-5",
       llmEffort: "low",
+      defaultTimeZone: "UTC",
       logLevel: "info",
     });
   });
@@ -116,6 +117,15 @@ describe("parseConfig", () => {
   it("rejects an unknown effort", () => {
     const err = errorFor({ ...validEnv, LLM_EFFORT: "minimal" });
     expect(err.message).toContain("LLM_EFFORT");
+  });
+
+  it("accepts an IANA default timezone", () => {
+    expect(parseConfig({ ...validEnv, DEFAULT_TIMEZONE: "Europe/London" }).defaultTimeZone).toBe("Europe/London");
+  });
+
+  it("rejects a default timezone that isn't an IANA name", () => {
+    const err = errorFor({ ...validEnv, DEFAULT_TIMEZONE: "Mars/Olympus" });
+    expect(err.message).toContain("DEFAULT_TIMEZONE");
   });
 
   it("rejects an unknown log level", () => {

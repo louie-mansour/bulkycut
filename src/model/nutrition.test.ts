@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Nutrition, scaleToPortion } from "./nutrition.js";
+import { type Nutrition, scaleToPortion, sumNutrition } from "./nutrition.js";
 
 describe("scaleToPortion", () => {
   it("scales every per-100 g value by grams ÷ 100", () => {
@@ -50,6 +50,19 @@ describe("scaleToPortion", () => {
     const per100g = { calories: 259, proteinG: 12.5, carbsG: 43, fatG: 3.5, alcoholG: 1 };
 
     expect(scaleToPortion(per100g, 100)).toEqual(per100g);
+  });
+});
+
+describe("sumNutrition", () => {
+  it("adds every value across portions", () => {
+    const toast = { calories: 166, proteinG: 8, carbsG: 28, fatG: 2, alcoholG: 0 };
+    const beer = { calories: 154, proteinG: 2, carbsG: 13, fatG: 0, alcoholG: 14 };
+
+    expect(sumNutrition([toast, beer])).toEqual({ calories: 320, proteinG: 10, carbsG: 41, fatG: 2, alcoholG: 14 });
+  });
+
+  it("is zero for no portions", () => {
+    expect(sumNutrition([])).toEqual({ calories: 0, proteinG: 0, carbsG: 0, fatG: 0, alcoholG: 0 });
   });
 });
 

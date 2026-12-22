@@ -25,10 +25,11 @@ async function handleMessage(ctx: Filter<Context, "message">, messages: MessageS
     telegramUserId: ctx.from.id,
     telegramUpdateId: ctx.update.update_id,
     telegramMessageId: ctx.message.message_id,
+    sentAt: new Date(ctx.message.date * 1000),
     input,
   });
   // No response means Telegram resent a message that was already received, so it gets no second reply.
-  if (response !== undefined) await ctx.reply(response);
+  if (response !== undefined) await ctx.reply(response, { parse_mode: "HTML" });
 }
 
 async function downloadVoiceNote(ctx: Context, files: TelegramFileClient): Promise<Audio> {

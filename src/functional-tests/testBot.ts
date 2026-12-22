@@ -1,11 +1,13 @@
 import type { BotFullInfo, Update } from "grammy/types";
 import { createBot } from "../client/telegram/telegramBot.js";
 import type { TelegramFileClient } from "../client/telegram/telegramFiles.js";
-import type { LlmClient, LlmRequest } from "../client/anthropic/anthropicLlmClient.js";
+import type { LlmClient, LlmRequest, LlmResponse } from "../client/anthropic/anthropicLlmClient.js";
 import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
 import { createTelegramController } from "../controller/messageController.js";
 import { createLogger } from "../logger/logger.js";
+import type { FoodEntryRecord, FoodEntryRepository } from "../repository/foodEntryRepository.js";
 import type { IncomingMessageRecord, IncomingMessageRepository } from "../repository/incomingMessageRepository.js";
+import type { Transaction } from "../repository/transaction.js";
 import type { UserRepository } from "../repository/userRepository.js";
 import { createMessageService } from "../service/messageService.js";
 
@@ -14,16 +16,23 @@ export const STRANGER_ID = 666;
 
 export const VOICE_FILE_PATH = "voice/file_1.oga";
 
+// Pass `transaction` to run against Postgres; otherwise in-memory repositories stand in, without rollback.
 export function testBot({
+  transaction,
   users = fakeUserRepository(),
   incomingMessages = fakeIncomingMessageRepository(),
+  foodEntries = fakeFoodEntryRepository(),
   transcript = "two slices of toast",
-  llmReply = "Hi! Tell me what you ate.",
+  llmResponse = { text: "Hi! Tell me what you ate.", toolCalls: [] },
+  llm,
 }: {
+  transaction?: Transaction;
   users?: UserRepository;
   incomingMessages?: IncomingMessageRepository;
+  foodEntries?: FoodEntryRepository;
   transcript?: string;
-  llmReply?: string;
+  llmResponse?: LlmResponse;
+  llm?: LlmClient;
 } = {}) {
   const written: string[] = [];
   const logger = createLogger("info", { write: (line) => void written.push(line) });
@@ -45,10 +54,10 @@ export function testBot({
   };
 
   const completed: LlmRequest[] = [];
-  const llm: LlmClient = {
+  const recordedLlm: LlmClient = {
     async complete(request) {
       completed.push(request);
-      return llmReply;
+      return llm ? llm.complete(request) : llmResponse;
     },
   };
 
@@ -62,11 +71,11 @@ export function testBot({
 
   const messageService = createMessageService({
     logger,
-    users: recordedUsers,
-    incomingMessages,
+    transaction: transaction ?? ((work) => work({ users: recordedUsers, incomingMessages, foodEntries })),
     transcriber,
-    llm,
+    llm: recordedLlm,
     maxVoiceNoteSeconds: 120,
+    defaultTimeZone: "UTC",
   });
   const bot = createBot(
     { telegramBotToken: "123456:fake-token", ownerTelegramId: OWNER_ID },
@@ -98,13 +107,17 @@ export function testBot({
 export function textMessage(
   fromId: number,
   text: string,
-  { updateId = 1, messageId = updateId }: { updateId?: number; messageId?: number } = {},
+  {
+    updateId = 1,
+    messageId = updateId,
+    sentAt = new Date(0),
+  }: { updateId?: number; messageId?: number; sentAt?: Date } = {},
 ): Update {
   return {
     update_id: updateId,
     message: {
       message_id: messageId,
-      date: 0,
+      date: sentAt.getTime() / 1000,
       chat: { id: fromId, type: "private", first_name: "u" },
       from: { id: fromId, is_bot: false, first_name: "u" },
       text,
@@ -178,6 +191,25 @@ function fakeIncomingMessageRepository(): IncomingMessageRepository {
       const record = { id: records.length + 1, createdAt: new Date(), ...values };
       records.push(record);
       return record;
+    },
+  };
+}
+
+function fakeFoodEntryRepository(): FoodEntryRepository {
+  const records: FoodEntryRecord[] = [];
+  return {
+    async create(values) {
+      const created = values.map((value, index) => ({
+        ...value,
+        id: records.length + index + 1,
+        createdAt: new Date(),
+        assumptions: value.assumptions ?? null,
+      }));
+      records.push(...created);
+      return created;
+    },
+    async findByLogDates(userId, logDates) {
+      return records.filter((record) => record.userId === userId && logDates.includes(record.logDate));
     },
   };
 }
