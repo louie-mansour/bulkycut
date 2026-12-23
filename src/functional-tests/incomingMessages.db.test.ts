@@ -57,6 +57,39 @@ describe("incoming_messages (Postgres)", () => {
     expect(calls).toHaveLength(2);
   });
 
+  dbTest("stores the message's text and the reply sent for it", async ({ db }) => {
+    const { bot } = postgresBot(db);
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "hello", { sentAt: new Date() }));
+
+    expect(await db.select().from(incomingMessages)).toEqual([
+      expect.objectContaining({ text: "hello", reply: { logged: [], text: expect.any(String) } }),
+    ]);
+  });
+
+  dbTest("sends Claude the last 6 exchanges, oldest first", async ({ db }) => {
+    const { bot, completed } = postgresBot(db);
+
+    for (let messageId = 1; messageId <= 8; messageId += 1) {
+      await bot.handleUpdate(textMessage(OWNER_ID, `message ${messageId}`, { messageId, sentAt: new Date() }));
+    }
+
+    const sent = [...completed[7]!.userMessage.matchAll(/<user>\n(.*)\n<\/user>/g)].map((match) => match[1]);
+    expect(sent).toEqual(["message 2", "message 3", "message 4", "message 5", "message 6", "message 7"]);
+  });
+
+  dbTest("leaves exchanges from more than 2 hours ago out of Claude's context", async ({ db }) => {
+    const { bot, completed } = postgresBot(db);
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "old", { messageId: 1, sentAt: new Date() }));
+    await db.update(incomingMessages).set({ createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000) });
+    await bot.handleUpdate(textMessage(OWNER_ID, "recent", { messageId: 2, sentAt: new Date() }));
+    await bot.handleUpdate(textMessage(OWNER_ID, "now", { messageId: 3, sentAt: new Date() }));
+
+    expect(completed[2]!.userMessage).toContain("<user>\nrecent\n</user>");
+    expect(completed[2]!.userMessage).not.toContain("<user>\nold\n</user>");
+  });
+
   dbTest("stores nothing for a non-owner", async ({ db }) => {
     const { bot } = postgresBot(db);
 

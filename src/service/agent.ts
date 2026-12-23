@@ -9,7 +9,32 @@ export type AgentRequest = {
   sentAt: Date;
   timeZone: string;
   today: string;
+  todayEntries: TodayEntry[];
+  // Oldest first.
+  recentExchanges: Exchange[];
 };
+
+export type TodayEntry = Pick<FoodEntry, "mealType" | "foodName" | "quantity" | "unit" | "grams"> & {
+  id: number;
+  calories: number;
+};
+
+export type Exchange = {
+  at: Date;
+  message: string;
+  reply: ExchangeReply;
+};
+
+// Code replied with the logged entries, and the agent with the text.
+export type ExchangeReply = {
+  logged: ExchangeEntry[];
+  text: string;
+};
+
+export type ExchangeEntry = Pick<
+  FoodEntry,
+  "logDate" | "mealType" | "foodName" | "quantity" | "unit" | "grams" | "assumptions"
+> & { calories: number };
 
 export type AgentResponse = {
   text: string;
@@ -54,6 +79,8 @@ When the user tells you what they ate, call log_food_entries once, with every fo
   - Count other days back from today's log_date and its weekday: "on Saturday" is the most recent Saturday before today's log_date.
 - Whenever you guessed something that changes the numbers (the variety, the portion, cooked or raw), say so in assumption, all in one short sentence: "Assumed whole-wheat bread.", "Assumed a medium bowl of pasta with tomato sauce.", "Assumed cooked weight and lean beef." Don't repeat the grams: the reply shows them. Leave it out when nothing was guessed.
 
+You're given today's entries with their IDs, and the last few exchanges with the user from the past 2 hours. Use them to resolve what the current message refers to ("the toast", "same again", "another one of those"). Log only what the current message says the user ate: never log an item again because it appears in an earlier exchange or in today's entries.
+
 Code replies with each item, its macros, today's totals and the assumptions, so don't repeat them. Add text only when it helps, in one short line.
 Ask a follow-up question only when no reasonable estimate is possible because you can't tell what the food is or roughly how much ("I had some of that", "I ate"). Then don't call the tool: ask one short question instead. Never ask about details you can assume.`;
 
@@ -91,7 +118,7 @@ const LOG_FOOD_ENTRIES_TOOL: LlmTool = {
 
 // Yesterday is given rather than left to Claude, because just after midnight the clock date is a day ahead of today's
 // log_date, and "yesterday" means the day before the log_date.
-function userMessageFor({ message, sentAt, timeZone, today }: AgentRequest): string {
+function userMessageFor({ message, sentAt, timeZone, today, todayEntries, recentExchanges }: AgentRequest): string {
   const yesterday = previousDate(today);
   return [
     `Local time: ${formatLocalTime(sentAt, timeZone)} (${timeZone})`,
@@ -99,8 +126,43 @@ function userMessageFor({ message, sentAt, timeZone, today }: AgentRequest): str
     `Today's log_date: ${today} (${formatWeekday(today)})`,
     `Yesterday's log_date: ${yesterday} (${formatWeekday(yesterday)})`,
     "",
+    todayEntriesSection(todayEntries),
+    "",
+    recentExchangesSection(recentExchanges, timeZone),
+    "",
     `Message:\n${message}`,
   ].join("\n");
+}
+
+function todayEntriesSection(entries: TodayEntry[]): string {
+  if (entries.length === 0) return "Today's entries: none";
+  const lines = entries.map(
+    (entry) =>
+      `- #${entry.id} ${entry.mealType}: ${entry.foodName}, ${entry.quantity} ${entry.unit} (${Math.round(entry.grams)} g), ${Math.round(entry.calories)} kcal`,
+  );
+  return ["Today's entries:", ...lines].join("\n");
+}
+
+function recentExchangesSection(exchanges: Exchange[], timeZone: string): string {
+  if (exchanges.length === 0) return "Recent exchanges: none";
+  const blocks = exchanges.map((exchange) =>
+    [
+      `<exchange time="${formatClockTime(exchange.at, timeZone)}">`,
+      `<user>\n${exchange.message}\n</user>`,
+      `<bot>\n${botReply(exchange.reply)}\n</bot>`,
+      "</exchange>",
+    ].join("\n"),
+  );
+  return ["Recent exchanges, oldest first:", ...blocks].join("\n");
+}
+
+function botReply({ logged, text }: ExchangeReply): string {
+  const lines = logged.map(
+    (entry) =>
+      `Logged ${entry.mealType} on ${entry.logDate}: ${entry.foodName}, ${entry.quantity} ${entry.unit} (${Math.round(entry.grams)} g), ${Math.round(entry.calories)} kcal${entry.assumptions ? `. ${entry.assumptions}` : ""}`,
+  );
+  if (text !== "") lines.push(text);
+  return lines.join("\n");
 }
 
 function parseLogFoodEntries(input: unknown, today: string): FoodEntry[] {
@@ -141,6 +203,12 @@ function formatLocalTime(instant: Date, timeZone: string): string {
     minute: "2-digit",
     hourCycle: "h23",
   }).format(instant);
+}
+
+function formatClockTime(instant: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
+    instant,
+  );
 }
 
 function formatWeekday(date: string): string {

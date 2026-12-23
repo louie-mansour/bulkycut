@@ -7,7 +7,12 @@ import { createTelegramController } from "../controller/messageController.js";
 import { createLogger } from "../logger/logger.js";
 import type { FoodEntryRecord, FoodEntryRepository } from "../repository/foodEntryRepository.js";
 import type { Db } from "../db/client.js";
-import type { IncomingMessageRecord, IncomingMessageRepository } from "../repository/incomingMessageRepository.js";
+import type {
+  IncomingMessageRecord,
+  IncomingMessageRepository,
+  NewIncomingMessageRecord,
+  RepliedIncomingMessageRecord,
+} from "../repository/incomingMessageRepository.js";
 import { createRepositories, createTransaction, type Repositories } from "../repository/transaction.js";
 import type { UserRepository } from "../repository/userRepository.js";
 import { createMessageService } from "../service/messageService.js";
@@ -77,7 +82,7 @@ export function testBot({
     transaction: db ? createTransaction(db) : (work) => work(fakeRepositories),
     transcriber,
     llm: recordedLlm,
-    maxVoiceNoteSeconds: 120,
+      maxVoiceNoteSeconds: 120,
     defaultTimeZone: "UTC",
   });
   const bot = createBot(
@@ -184,7 +189,7 @@ function fakeUserRepository(): UserRepository {
 
 // Mirrors the unique (user_id, telegram_message_id) constraint, so dedupe works without Postgres.
 function fakeIncomingMessageRepository(): IncomingMessageRepository {
-  const records: IncomingMessageRecord[] = [];
+  const records: (IncomingMessageRecord & NewIncomingMessageRecord)[] = [];
   function find(userId: number, telegramMessageId: number) {
     return records.find((record) => record.userId === userId && record.telegramMessageId === telegramMessageId);
   }
@@ -192,11 +197,24 @@ function fakeIncomingMessageRepository(): IncomingMessageRepository {
     async find(userId, telegramMessageId) {
       return find(userId, telegramMessageId);
     },
+    async findRecentReplied(userId, since, limit) {
+      return records
+        .filter(
+          (record): record is typeof record & RepliedIncomingMessageRecord =>
+            record.userId === userId && record.createdAt >= since && record.text !== null && record.reply !== null,
+        )
+        .reverse()
+        .slice(0, limit);
+    },
     async create(values) {
       if (find(values.userId, values.telegramMessageId)) return undefined;
-      const record = { id: records.length + 1, createdAt: new Date(), ...values };
+      const record = { id: records.length + 1, createdAt: new Date(), reply: null, ...values };
       records.push(record);
       return record;
+    },
+    async updateReply(id, reply) {
+      const record = records.find((candidate) => candidate.id === id);
+      if (record) record.reply = reply;
     },
   };
 }

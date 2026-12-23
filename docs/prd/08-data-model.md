@@ -15,8 +15,10 @@ targets                        -- append-only; the latest effective_from wins
 
 incoming_messages              -- one row per Telegram message processed
   id · user_id · telegram_update_id · telegram_message_id (unique per user)
-  input_type (voice|text) · transcript · reply_text · created_at
-                               -- reply_text feeds the agent's 6-exchange / 2-hour context
+  input_type (voice|text) · text · reply (jsonb) · created_at
+                               -- text is the message as the agent read it: typed text, or a voice note's transcript
+                               -- reply is the logged entries and the agent's text, not the rendered Telegram message
+                               -- text and reply feed the agent's 6-exchange / 2-hour context
 
 food_entries
   id · user_id · incoming_message_id (fk; used by undo_message) · log_date (local date)

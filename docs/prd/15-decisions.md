@@ -9,7 +9,7 @@
 6. **Buttons and slash commands:** none, except `/start`. Undo and Apply are voice/text tools (FR-11, FR-23a). Text input stays.
 7. **Corrections:** edit rows in place; undo is message-scoped and applies only to messages that logged entries.
 8. **Portion → grams:** stated grams are used as-is; otherwise the AI estimates them, flagged `grams_source = llm_estimate` (FR-7). *(Revised 2026-12-21; USDA portion data was the original plan.)*
-9. **Agent context:** last 6 exchanges within 2 hours, via `incoming_messages.reply_text`.
+9. **Agent context:** last 6 exchanges within 2 hours, via `incoming_messages.reply`.
 10. **Model:** Haiku 5.5 at `low` effort; escalate effort, then model, if the evaluation fails.
 11. **Coaching math:** rates and bands in %bw/wk (±0.1%/wk band); regression on raw weigh-ins; days under 50% of target are incomplete; 14-day calibration before any recommendation.
 12. **Schema:** created per milestone.

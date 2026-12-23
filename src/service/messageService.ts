@@ -5,8 +5,9 @@ import type { FoodEntry } from "../model/foodEntry.js";
 import { logDateOf } from "../model/logDate.js";
 import { scaleToPortion, type Nutrition } from "../model/nutrition.js";
 import type { FoodEntryRecord, FoodEntryRepository, NewFoodEntryRecord } from "../repository/foodEntryRepository.js";
+import type { ReplyRecord } from "../repository/incomingMessageRepository.js";
 import type { Repositories, Transaction } from "../repository/transaction.js";
-import { respondToMessage, type AgentResponse } from "./agent.js";
+import { respondToMessage, type AgentResponse, type Exchange, type ExchangeReply } from "./agent.js";
 
 export type MessageService = {
   handleIncomingMessage(message: IncomingMessage): Promise<Reply | undefined>;
@@ -115,6 +116,8 @@ export function createMessageService({
         sentAt: message.sentAt,
         timeZone: defaultTimeZone,
         today,
+        todayEntries: await repositories.foodEntries.findByLogDates(user.id, [today]),
+        recentExchanges: await findRecentExchanges(user.id, message.sentAt),
       });
 
       return await transaction(async ({ incomingMessages, foodEntries }) => {
@@ -122,6 +125,7 @@ export function createMessageService({
           userId: user.id,
           telegramUpdateId: message.telegramUpdateId,
           telegramMessageId: message.telegramMessageId,
+          text,
         });
         // A copy that arrived alongside this one got here first.
         if (!stored) {
@@ -135,17 +139,24 @@ export function createMessageService({
           sentAt: message.sentAt,
           today,
         };
-        const reply = await saveFoodEntries(foodEntries, context, agentResponse);
-        return input.type === "voice" ? { ...reply, transcript: text } : reply;
+        const saved = await saveFoodEntries(foodEntries, context, agentResponse);
+        await incomingMessages.updateReply(stored.id, replyRecordOf(saved));
+        return input.type === "voice" ? { ...saved, transcript: text } : saved;
       });
     },
   };
+
+  async function findRecentExchanges(userId: number, sentAt: Date): Promise<Exchange[]> {
+    const since = new Date(sentAt.getTime() - RECENT_EXCHANGES_WINDOW_MS);
+    const records = await repositories.incomingMessages.findRecentReplied(userId, since, RECENT_EXCHANGES_LIMIT);
+    return records.reverse().map((record) => ({ at: record.createdAt, message: record.text, reply: exchangeReplyOf(record.reply) }));
+  }
 
   async function saveFoodEntries(
     foodEntries: FoodEntryRepository,
     context: FoodMessageContext,
     agentResponse: AgentResponse,
-  ): Promise<Extract<Reply, { type: "foodLogged" | "agentText" }>> {
+  ): Promise<SavedReply> {
     if (agentResponse.foodEntries.length === 0) return { type: "agentText", text: agentResponse.text };
 
     const logged = await foodEntries.create(
@@ -180,12 +191,41 @@ export function createMessageService({
   }
 }
 
+// Short enough that "remove that" can't reach back to yesterday (PRD §6 principle 3).
+const RECENT_EXCHANGES_LIMIT = 6;
+const RECENT_EXCHANGES_WINDOW_MS = 2 * 60 * 60 * 1000;
+
 type FoodMessageContext = {
   userId: number;
   incomingMessageId: number;
   sentAt: Date;
   today: string;
 };
+
+type SavedReply = Extract<Reply, { type: "foodLogged" | "agentText" }>;
+
+function replyRecordOf(reply: SavedReply): ReplyRecord {
+  if (reply.type === "agentText") return { logged: [], text: reply.text };
+  // The entries are whole rows at runtime, so the fields are picked rather than spread into the JSON.
+  const logged = reply.logged.map(({ logDate, mealType, foodName, quantity, unit, grams, calories, assumptions }) => ({
+    logDate,
+    mealType,
+    foodName,
+    quantity,
+    unit,
+    grams,
+    calories,
+    assumptions,
+  }));
+  return { logged, text: reply.agentText };
+}
+
+function exchangeReplyOf(record: ReplyRecord): ExchangeReply {
+  return {
+    logged: record.logged.map((entry) => ({ ...entry, assumptions: entry.assumptions ?? undefined })),
+    text: record.text,
+  };
+}
 
 function newFoodEntryRecord(entry: FoodEntry, context: FoodMessageContext): NewFoodEntryRecord {
   return {

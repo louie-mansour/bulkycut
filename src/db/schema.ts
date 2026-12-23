@@ -1,8 +1,8 @@
-import { bigint, date, doublePrecision, index, integer, pgEnum, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { bigint, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 import { GRAMS_SOURCES } from "../model/foodEntry.js";
-import { MEAL_TYPES } from "../model/mealType.js";
+import { MEAL_TYPES, type MealType } from "../model/mealType.js";
 
-// Profile columns (timezone, sex, goal, …) are added by M3.2's migration.
+// Profile columns (timezone, sex, goal, …) are added by M3.3's migration.
 export const users = pgTable("users", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   // Telegram user IDs can exceed 2^31, so int4 would overflow.
@@ -11,7 +11,7 @@ export const users = pgTable("users", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// input_type and transcript are added by M2.1's migration, reply_text by M1.6's.
+// input_type is added by M2.1's migration.
 export const incomingMessages = pgTable(
   "incoming_messages",
   {
@@ -21,6 +21,9 @@ export const incomingMessages = pgTable(
       .references(() => users.id),
     telegramUpdateId: integer("telegram_update_id").notNull(),
     telegramMessageId: integer("telegram_message_id").notNull(),
+    text: text("text"),
+    // Structured rather than as sent, so the agent reads its past replies without Telegram markup.
+    reply: jsonb("reply").$type<ReplyJson>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -70,3 +73,17 @@ export const foodEntries = pgTable(
   },
   (table) => [index().on(table.userId, table.logDate)],
 );
+
+export type ReplyJson = {
+  text: string;
+  logged: {
+    logDate: string;
+    mealType: MealType;
+    foodName: string;
+    quantity: number;
+    unit: string;
+    grams: number;
+    calories: number;
+    assumptions: string | null;
+  }[];
+};

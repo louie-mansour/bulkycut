@@ -132,9 +132,9 @@ As the owner, I want to say *"yesterday I forgot a protein bar"*, so that my his
 
 ### M1.6 The bot remembers the last few exchanges
 As the owner, I want the bot to understand references to what I just said, so that *"undo that"* and *"the toast"* resolve correctly.
-- [ ] Every bot reply is stored in `incoming_messages.reply_text`
-- [ ] The agent receives: the current message, today's entries with IDs, and the last 6 exchanges from at most the past 2 hours
-- [ ] The agent never receives the full chat history
+- [x] Every bot reply is stored in `incoming_messages.reply`, as data rather than Telegram HTML, and the message it answers in `incoming_messages.text`
+- [x] The agent receives: the current message, today's entries with IDs, and the last 6 exchanges from at most the past 2 hours
+- [x] The agent never receives the full chat history
 
 *PRD: §6 principle 3*
 
@@ -173,7 +173,7 @@ As the developer, I want `npm run eval` to score the agent on known messages, so
 As the owner, I want to send a voice note describing what I ate, so that I can log without typing.
 - [x] The M0 `Transcriber` output feeds the same agent as text
 - [ ] Voice notes and audio files are both accepted
-- [ ] `incoming_messages.input_type` and `transcript` are stored
+- [ ] `incoming_messages.input_type` is stored (the transcript is already stored in `text`, since M1.6)
 
 *PRD: U1, FR-1, FR-2*
 
@@ -225,7 +225,19 @@ As the developer, I want BMR, TDEE, macro targets and trend weight in tested pur
 
 *PRD: §7.1, §7.2, §11*
 
-### M3.2 Set up my profile with /start
+### M3.2 Services own their storage interfaces *(dev)*
+As the developer, I want services to declare what they store in domain terms and repositories to adapt to that, so that M3's new repositories and the M4 scheduler share one set of interfaces and no row shapes leak into services.
+- [ ] The repository interfaces, `Repositories` and `Transaction` live in one module under `src/service`, shared by the message handler and the M4 scheduler
+- [ ] Their types are domain types (e.g. `StoredMessage`, `FoodEntry`), not Drizzle's `$inferSelect`/`$inferInsert`; repositories map rows to and from them
+- [ ] Nothing in `src/service` or `src/controller` imports from `src/repository`; only the composition root (`src/index.ts`) and tests do
+- [ ] Row-shaping helpers leave the service (`newFoodEntryRecord` moves into the food entry repository)
+- [ ] Test fakes implement the service-owned interfaces; existing tests pass with only type renames
+- [ ] The interim `*Record` note is removed from CLAUDE.md's naming rules
+- [ ] Done before M3.3, so the profile, targets and weigh-in repositories are written in this shape from the start
+
+*PRD: §6*
+
+### M3.3 Set up my profile with /start
 As the owner, I want to give my stats and goal once, by voice or text, so that targets are calculated for me.
 - [ ] `/start` collects sex, age, height, current weight, activity level, goal, target rate, timezone, end-of-day summary time and check-in weekday
 - [ ] Target rate defaults per goal (bulk +0.25%, cut −0.75%, maintain 0)
@@ -234,7 +246,7 @@ As the owner, I want to give my stats and goal once, by voice or text, so that t
 
 *PRD: U9, FR-19, §7.3*
 
-### M3.3 See my totals against my targets
+### M3.4 See my totals against my targets
 As the owner, I want every food reply to show what's left of my targets, so that I can plan the rest of the day.
 - [ ] `targets` migration (append-only; the latest `effective_from` wins)
 - [ ] Initial targets are calculated and stored with `source = initial`
@@ -242,7 +254,7 @@ As the owner, I want every food reply to show what's left of my targets, so that
 
 *PRD: U3, FR-20*
 
-### M3.4 Change my goal at any time
+### M3.5 Change my goal at any time
 As the owner, I want to say *"switch me to a cut at 1 lb a week"*, so that my targets follow my plans.
 - [ ] `update_profile` changes goal, rate or other profile fields
 - [ ] Targets are recalculated and stored as a new dated row (`source = manual`); the old row is kept
@@ -250,7 +262,7 @@ As the owner, I want to say *"switch me to a cut at 1 lb a week"*, so that my ta
 
 *PRD: FR-21, FR-20*
 
-### M3.5 Log my morning weight
+### M3.6 Log my morning weight
 As the owner, I want to say *"182.4 this morning"*, so that the app can track my trend.
 - [ ] `weigh_ins` migration (one row per user per `log_date`)
 - [ ] `log_weight` stores the value in lb; a second weigh-in the same day replaces the first
@@ -258,13 +270,13 @@ As the owner, I want to say *"182.4 this morning"*, so that the app can track my
 
 *PRD: U5, FR-15, FR-16*
 
-### M3.6 See my weight trend when I weigh in
+### M3.7 See my weight trend when I weigh in
 As the owner, I want each weigh-in reply to show the trend, so that I don't overreact to one reading.
 - [ ] The reply shows the weigh-in, trend weight, change vs. last week's trend, and on-pace status against the target rate
 
 *PRD: FR-16, §7.2, §12.2*
 
-### M3.7 Correct or remove a single entry
+### M3.8 Correct or remove a single entry
 As the owner, I want to say *"make that 3 slices"* or *"remove the shrimp"*, so that small mistakes are easy to fix.
 - [ ] `edit_entry` updates the row in place (macros recalculated by code)
 - [ ] `delete_entry` soft-deletes one row
@@ -273,20 +285,20 @@ As the owner, I want to say *"make that 3 slices"* or *"remove the shrimp"*, so 
 
 *PRD: U4, FR-11*
 
-### M3.8 Ask questions about my data
+### M3.9 Ask questions about my data
 As the owner, I want to ask *"how much protein do I have left?"* or *"what did I eat yesterday?"*, so that I can plan.
 - [ ] `get_summary` covers today's totals and what's left, a past day, the last 7 days, and the weight trend
 - [ ] All numbers in the answer come from code, not from the AI
 
 *PRD: U6, FR-17*
 
-### M3.9 Mixed messages just work
+### M3.10 Mixed messages just work
 As the owner, I want *"182 this morning, and I had oatmeal"* to log both, so that I don't split messages by type.
 - [ ] One message can trigger a weigh-in, food logs, corrections and a question; the reply covers all of them
 
 *PRD: §6 principle 2*
 
-### M3.10 Complete the evaluation set *(dev)*
+### M3.11 Complete the evaluation set *(dev)*
 As the developer, I want the full evaluation set passing before real use, so that model and prompt choices are backed by evidence.
 - [ ] 40–60 cases, including weigh-ins, corrections, questions and mixed messages
 - [ ] 10+ real messages in my own phrasing (*"2 scoops"*, *"a handful"*)
@@ -472,7 +484,7 @@ As the developer, I want portions converted to grams in tested pure functions, s
 As the owner, I want my entries based on USDA records, so that the numbers are accurate and auditable.
 - [ ] Migration adds `usda` to `source`, `usda_portion` to `grams_source`, and a `source_ref` column (FDC ID)
 - [ ] The agent calls one batched `search_food` for all items, picks a match per item, and passes `log_food_entries` an `fdc_id` instead of per-100 g values
-- [ ] USDA's per-100 g values are stored on the entry, so M1.1 scaling and M3.7 edits work unchanged
+- [ ] USDA's per-100 g values are stored on the entry, so M1.1 scaling and M3.8 edits work unchanged
 - [ ] With no reasonable match, the AI's own values are used (`source = llm`) and the entry is marked `≈` in replies
 
 *PRD: §9.4*
@@ -486,7 +498,7 @@ As the developer, I want repeated searches served from Postgres, so that replies
 
 ### M7.5 USDA beats memory on the evaluation set *(dev)*
 As the developer, I want the evaluation set re-run after the switch, so that I know USDA actually improved accuracy.
-- [ ] `npm run eval` passes the same criteria as M3.10
+- [ ] `npm run eval` passes the same criteria as M3.11
 - [ ] Calorie accuracy is compared with the v1 (memory-only) run and the result recorded
 
 *PRD: §11*
@@ -499,18 +511,18 @@ As the developer, I want the evaluation set re-run after the switch, so that I k
 |---|---|
 | U1 Voice logging | M2.1 |
 | U2 Several foods in one message | M1.3 |
-| U3 Breakdown and running totals | M1.2 (totals), M3.3 (vs. targets) |
-| U4 Undo or correct | M1.7 (undo), M3.7 (correct) |
-| U5 Log weight | M3.5, M3.6 |
-| U6 Ask questions | M3.8 |
+| U3 Breakdown and running totals | M1.2 (totals), M3.4 (vs. targets) |
+| U4 Undo or correct | M1.7 (undo), M3.8 (correct) |
+| U5 Log weight | M3.6, M3.7 |
+| U6 Ask questions | M3.9 |
 | U7 End-of-day summary | M4.3 |
 | U8 Weekly check-in | M4.4, M4.5, M4.6 |
-| U9 Profile and goal | M3.2, M3.4 |
+| U9 Profile and goal | M3.3, M3.5 |
 | U10 Log for an earlier time | M1.5 |
 | U11 Usual foods | M6.1 |
 
 ## Gaps in the PRD that these stories resolve
 
-1. **Totals before targets exist.** FR-10 says replies show totals against targets, but `targets` arrives in M3. M1 shows totals alone (M1.2); M3.3 adds the targets.
-2. **Timezone before onboarding.** The 3:00 am day boundary needs a timezone, but onboarding is in M3. M1 uses `DEFAULT_TIMEZONE` (default `UTC`, M1.0); M3.2 switches to the profile value.
+1. **Totals before targets exist.** FR-10 says replies show totals against targets, but `targets` arrives in M3. M1 shows totals alone (M1.2); M3.4 adds the targets.
+2. **Timezone before onboarding.** The 3:00 am day boundary needs a timezone, but onboarding is in M3. M1 uses `DEFAULT_TIMEZONE` (default `UTC`, M1.0); M3.3 switches to the profile value.
 3. **Undo vs. corrections.** The PRD puts undo in M1 and corrections in M3. Until M3, a wrong entry is fixed by undoing the message and logging it again.

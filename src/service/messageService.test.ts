@@ -9,7 +9,12 @@ import type {
   FoodEntryRepository,
   NewFoodEntryRecord,
 } from "../repository/foodEntryRepository.js";
-import type { IncomingMessageRepository, NewIncomingMessageRecord } from "../repository/incomingMessageRepository.js";
+import type {
+  IncomingMessageRecord,
+  IncomingMessageRepository,
+  NewIncomingMessageRecord,
+  RepliedIncomingMessageRecord,
+} from "../repository/incomingMessageRepository.js";
 import type { UserRepository } from "../repository/userRepository.js";
 
 describe("messageService", () => {
@@ -22,7 +27,7 @@ describe("messageService", () => {
   it("stores the message against the sender's users row", async () => {
     const messages = messageService();
     await messages.service.handleIncomingMessage(incoming({ telegramUpdateId: 100, telegramMessageId: 9 }));
-    expect(messages.createCalls).toEqual([{ userId: 1, telegramUpdateId: 100, telegramMessageId: 9 }]);
+    expect(messages.createCalls).toEqual([{ userId: 1, telegramUpdateId: 100, telegramMessageId: 9, text: "hello" }]);
   });
 
   it("returns no reply for a message that was already stored", async () => {
@@ -57,6 +62,10 @@ describe("messageService", () => {
           "Today's log_date: 2026-12-21 (Mon)",
           "Yesterday's log_date: 2026-12-20 (Sun)",
           "",
+          "Today's entries: none",
+          "",
+          "Recent exchanges: none",
+          "",
           "Message:",
           "two eggs",
         ].join("\n"),
@@ -85,6 +94,97 @@ describe("messageService", () => {
       const messages = messageService({ alreadyStored: true });
       await messages.service.handleIncomingMessage(incoming({ input: text("hi") }));
       expect(messages.completeCalls).toEqual([]);
+    });
+  });
+
+  describe("conversation memory", () => {
+    it("stores the reply on the message as data", async () => {
+      const messages = messageService({ llmResponse: { ...logFoodEntries(toast()), text: "Nice." } });
+      await messages.service.handleIncomingMessage(incoming({ input: text("2 slices of toast") }));
+      expect(messages.storedMessages).toMatchObject([
+        {
+          text: "2 slices of toast",
+          reply: {
+            logged: [
+              {
+                logDate: "2026-12-21",
+                mealType: "breakfast",
+                foodName: "Whole-wheat toast",
+                quantity: 2,
+                unit: "slices",
+                grams: 64,
+                calories: 160,
+                assumptions: "Assumed whole-wheat bread.",
+              },
+            ],
+            text: "Nice.",
+          },
+        },
+      ]);
+    });
+
+    it("sends Claude the entries an earlier exchange logged, with the agent's text", async () => {
+      const messages = messageService({ llmResponse: { ...logFoodEntries(toast()), text: "Nice." } });
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 1, input: text("toast") }));
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2 }));
+      expect(messages.completeCalls[1]!.userMessage).toContain(
+        [
+          "<bot>",
+          "Logged breakfast on 2026-12-21: Whole-wheat toast, 2 slices (64 g), 160 kcal. Assumed whole-wheat bread.",
+          "Nice.",
+          "</bot>",
+        ].join("\n"),
+      );
+    });
+
+    it("sends today's entries to Claude with their IDs", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(toast(), cottageCheese()) });
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 1 }));
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2 }));
+      expect(messages.completeCalls[1]!.userMessage).toContain(
+        [
+          "Today's entries:",
+          "- #1 breakfast: Whole-wheat toast, 2 slices (64 g), 160 kcal",
+          "- #2 breakfast: Cottage cheese 2%, 200 g (200 g), 162 kcal",
+        ].join("\n"),
+      );
+    });
+
+    it("leaves entries from other days out of today's entries", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(toast({ log_date: "2026-12-20" })) });
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 1 }));
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2 }));
+      expect(messages.completeCalls[1]!.userMessage).toContain("Today's entries: none\n");
+    });
+
+    it("sends earlier exchanges to Claude, oldest first, with their local time", async () => {
+      const messages = messageService({ llmResponse: { text: "Noted.", toolCalls: [] } });
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 1, input: text("first") }));
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2, input: text("second") }));
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 3, input: text("third") }));
+      expect(messages.completeCalls[2]!.userMessage).toContain(
+        [
+          "Recent exchanges, oldest first:",
+          '<exchange time="08:00">',
+          "<user>\nfirst\n</user>",
+          "<bot>\nNoted.\n</bot>",
+          "</exchange>",
+          '<exchange time="08:00">',
+          "<user>\nsecond\n</user>",
+          "<bot>\nNoted.\n</bot>",
+          "</exchange>",
+          "",
+          "Message:\nthird",
+        ].join("\n"),
+      );
+    });
+
+    it("asks for at most 6 exchanges from the 2 hours before the message", async () => {
+      const messages = messageService();
+      await messages.service.handleIncomingMessage(incoming({ sentAt: new Date("2026-12-21T10:30:00Z") }));
+      expect(messages.findRecentRepliedCalls).toEqual([
+        { userId: 1, since: new Date("2026-12-21T08:30:00Z"), limit: 6 },
+      ]);
     });
   });
 
@@ -258,10 +358,12 @@ describe("messageService", () => {
       expect(messages.transcribeCalls).toEqual([audio]);
     });
 
-    it("stores the message but not its audio", async () => {
-      const messages = messageService();
+    it("stores the message with its transcript as its text, but not its audio", async () => {
+      const messages = messageService({ transcript: "two slices of toast" });
       await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 3, input: voice(voiceNote()) }));
-      expect(messages.createCalls).toEqual([{ userId: 1, telegramUpdateId: 1, telegramMessageId: 3 }]);
+      expect(messages.createCalls).toEqual([
+        { userId: 1, telegramUpdateId: 1, telegramMessageId: 3, text: "two slices of toast" },
+      ]);
     });
 
     it("neither downloads nor transcribes a resent voice note", async () => {
@@ -342,16 +444,37 @@ function messageService({
   };
 
   const createCalls: NewIncomingMessageRecord[] = [];
+  const findRecentRepliedCalls: { userId: number; since: Date; limit: number }[] = [];
+  const storedMessages: IncomingMessageRecord[] = [];
   const incomingMessages: IncomingMessageRepository = {
     async find(userId, telegramMessageId) {
       return alreadyStored
-        ? { id: 1, userId, telegramUpdateId: 1, telegramMessageId, createdAt: new Date() }
+        ? { id: 1, text: null, reply: null, createdAt: new Date() }
         : undefined;
+    },
+    async findRecentReplied(userId, since, limit) {
+      findRecentRepliedCalls.push({ userId, since, limit });
+      return storedMessages
+        .filter((record): record is RepliedIncomingMessageRecord => record.text !== null && record.reply !== null)
+        .reverse()
+        .slice(0, limit);
     },
     async create(values) {
       recordWrite();
       createCalls.push(values);
-      return alreadyStored || storedConcurrently ? undefined : { id: 1, createdAt: new Date(), ...values };
+      if (alreadyStored || storedConcurrently) return undefined;
+      const record = {
+        id: storedMessages.length + 1,
+        createdAt: new Date("2026-12-21T08:00:00Z"),
+        reply: null,
+        ...values,
+      };
+      storedMessages.push(record);
+      return record;
+    },
+    async updateReply(id, reply) {
+      recordWrite();
+      storedMessages.find((record) => record.id === id)!.reply = reply;
     },
   };
 
@@ -415,6 +538,8 @@ function messageService({
     service,
     findOrCreateCalls,
     createCalls,
+    findRecentRepliedCalls,
+    storedMessages,
     foodEntryCreateCalls,
     transcribeCalls,
     completeCalls,

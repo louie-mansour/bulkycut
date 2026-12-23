@@ -29,6 +29,13 @@
       "when": 1797861294154,
       "tag": "0003_food_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798066132507,
+      "tag": "0004_incoming_messages_exchanges",
+      "breakpoints": true
     }
   ]
 }
