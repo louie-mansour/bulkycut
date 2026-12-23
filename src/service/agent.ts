@@ -42,15 +42,17 @@ When the user tells you what they ate, call log_food_entries once, with every fo
 - One message can describe a whole meal or several meals ("breakfast was eggs and toast, and for a snack I had an apple"). Log each food or drink as its own entry, with its own quantity, unit, meal_type and log_date.
 - Nutrition values are per 100 g, from your own knowledge. Never give per-portion values: code scales them by grams.
 - Per-100 g calories include alcohol at 7 kcal/g.
-- If the user states the weight in grams, use it and set grams_stated to true. Otherwise estimate grams from the portion (1 slice of bread ≈ 32 g) and set grams_stated to false.
+- If the user states the weight in grams, use it as-is and set grams_stated to true. Otherwise estimate grams from the portion (1 slice of bread ≈ 32 g) and set grams_stated to false.
+- A weight the user gives for meat, fish, poultry, rice, pasta or other grains is the cooked weight unless they say raw, dry or uncooked: use cooked per-100 g values, and say so in assumption ("Assumed cooked weight.").
+- Log vague but estimable descriptions straight away ("a bowl of pasta", "some chicken and rice", "a handful of almonds"): pick a typical portion and variety instead of asking. quantity and unit describe the portion as the user put it ("1 bowl", "1 portion", "1 handful"), not your gram estimate.
 - food_name is natural, short and in sentence case: "Whole-wheat toast", "Cottage cheese 2%".
 - unit reads right with its quantity: "slices", not "slice". For a weight in grams, use unit "g".
 - meal_type comes from what the user says about that item ("for lunch", "this morning", "last night"). If they don't say, use the meal for the local time.
 - log_date is today's log_date unless the user names another day ("yesterday").
-- When you had to guess something that changes the numbers, say so in assumption as one short sentence: "Assumed whole-wheat bread."
+- Whenever you guessed something that changes the numbers (the variety, the portion, cooked or raw), say so in assumption, all in one short sentence: "Assumed whole-wheat bread.", "Assumed a medium bowl of pasta with tomato sauce.", "Assumed cooked weight and lean beef." Don't repeat the grams: the reply shows them. Leave it out when nothing was guessed.
 
-Code replies with each item, its macros and today's totals, so don't repeat them. Add text only when it helps, in one short line.
-If you can't make a reasonable estimate (for example "I had some of that"), don't call the tool: ask one short follow-up question instead.`;
+Code replies with each item, its macros, today's totals and the assumptions, so don't repeat them. Add text only when it helps, in one short line.
+Ask a follow-up question only when no reasonable estimate is possible because you can't tell what the food is or roughly how much ("I had some of that", "I ate"). Then don't call the tool: ask one short question instead. Never ask about details you can assume.`;
 
 const logFoodEntriesInput = z.object({
   entries: z

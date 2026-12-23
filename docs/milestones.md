@@ -116,10 +116,10 @@ As the owner, I want to describe a whole meal or several meals in one message, s
 
 ### M1.4 Vague input is logged with the assumption stated
 As the owner, I want vague but estimable descriptions logged straight away with the assumption shown, so that I'm not interrupted with questions.
-- [ ] Assumptions appear in the reply (e.g. *"assumed whole-wheat toast"*) and are stored in `assumptions`
-- [ ] Meat or grain weights with no cooked/raw word are assumed **cooked**, and the reply says so
-- [ ] Grams I state are used as-is (`grams_source = stated`); otherwise the AI estimates them from the portion (`grams_source = llm_estimate`)
-- [ ] A follow-up question is asked **only** when an estimate is impossible (*"I had some of that"*)
+- [x] Assumptions appear in the reply (e.g. *"assumed whole-wheat toast"*) and are stored in `assumptions`
+- [x] Meat or grain weights with no cooked/raw word are assumed **cooked**, and the reply says so
+- [x] Grams I state are used as-is (`grams_source = stated`); otherwise the AI estimates them from the portion (`grams_source = llm_estimate`)
+- [x] A follow-up question is asked **only** when an estimate is impossible (*"I had some of that"*)
 
 *PRD: FR-7, FR-12, FR-12a*
 
