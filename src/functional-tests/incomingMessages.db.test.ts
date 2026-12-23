@@ -1,7 +1,6 @@
 import { describe, expect } from "vitest";
 import type { Db } from "../db/client.js";
 import { incomingMessages, users } from "../db/schema.js";
-import { createTransaction } from "../repository/transaction.js";
 import { dbTest } from "./dbTest.js";
 import { OWNER_ID, STRANGER_ID, stickerMessage, testBot, textMessage } from "./testBot.js";
 
@@ -68,5 +67,5 @@ describe("incoming_messages (Postgres)", () => {
 });
 
 function postgresBot(db: Db) {
-  return testBot({ transaction: createTransaction(db) });
+  return testBot({ db });
 }

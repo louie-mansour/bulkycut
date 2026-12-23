@@ -6,8 +6,9 @@ import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
 import { createTelegramController } from "../controller/messageController.js";
 import { createLogger } from "../logger/logger.js";
 import type { FoodEntryRecord, FoodEntryRepository } from "../repository/foodEntryRepository.js";
+import type { Db } from "../db/client.js";
 import type { IncomingMessageRecord, IncomingMessageRepository } from "../repository/incomingMessageRepository.js";
-import type { Transaction } from "../repository/transaction.js";
+import { createRepositories, createTransaction, type Repositories } from "../repository/transaction.js";
 import type { UserRepository } from "../repository/userRepository.js";
 import { createMessageService } from "../service/messageService.js";
 
@@ -16,9 +17,9 @@ export const STRANGER_ID = 666;
 
 export const VOICE_FILE_PATH = "voice/file_1.oga";
 
-// Pass `transaction` to run against Postgres; otherwise in-memory repositories stand in, without rollback.
+// Pass `db` to run against Postgres; otherwise in-memory repositories stand in, without rollback.
 export function testBot({
-  transaction,
+  db,
   users = fakeUserRepository(),
   incomingMessages = fakeIncomingMessageRepository(),
   foodEntries = fakeFoodEntryRepository(),
@@ -26,7 +27,7 @@ export function testBot({
   llmResponse = { text: "Hi! Tell me what you ate.", toolCalls: [] },
   llm,
 }: {
-  transaction?: Transaction;
+  db?: Db;
   users?: UserRepository;
   incomingMessages?: IncomingMessageRepository;
   foodEntries?: FoodEntryRepository;
@@ -69,9 +70,11 @@ export function testBot({
     },
   };
 
+  const fakeRepositories: Repositories = { users: recordedUsers, incomingMessages, foodEntries };
   const messageService = createMessageService({
     logger,
-    transaction: transaction ?? ((work) => work({ users: recordedUsers, incomingMessages, foodEntries })),
+    repositories: db ? createRepositories(db) : fakeRepositories,
+    transaction: db ? createTransaction(db) : (work) => work(fakeRepositories),
     transcriber,
     llm: recordedLlm,
     maxVoiceNoteSeconds: 120,
@@ -182,12 +185,15 @@ function fakeUserRepository(): UserRepository {
 // Mirrors the unique (user_id, telegram_message_id) constraint, so dedupe works without Postgres.
 function fakeIncomingMessageRepository(): IncomingMessageRepository {
   const records: IncomingMessageRecord[] = [];
+  function find(userId: number, telegramMessageId: number) {
+    return records.find((record) => record.userId === userId && record.telegramMessageId === telegramMessageId);
+  }
   return {
+    async find(userId, telegramMessageId) {
+      return find(userId, telegramMessageId);
+    },
     async create(values) {
-      const isStored = records.some(
-        (record) => record.userId === values.userId && record.telegramMessageId === values.telegramMessageId,
-      );
-      if (isStored) return undefined;
+      if (find(values.userId, values.telegramMessageId)) return undefined;
       const record = { id: records.length + 1, createdAt: new Date(), ...values };
       records.push(record);
       return record;

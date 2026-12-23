@@ -2,7 +2,6 @@ import { describe, expect } from "vitest";
 import type { LlmClient, LlmResponse } from "../client/anthropic/anthropicLlmClient.js";
 import type { Db } from "../db/client.js";
 import { foodEntries, incomingMessages } from "../db/schema.js";
-import { createTransaction } from "../repository/transaction.js";
 import { dbTest } from "./dbTest.js";
 import { OWNER_ID, testBot, textMessage } from "./testBot.js";
 
@@ -41,7 +40,7 @@ describe("food_entries (Postgres)", () => {
     expect((calls[1]!.payload as { text: string }).text).toContain("<b>Today:</b> 324 kcal · P 48 · C 18 · F 8");
   });
 
-  dbTest("rolls back the message when handling fails, so its resend is processed", async ({ db }) => {
+  dbTest("stores nothing when handling fails, so its resend is processed", async ({ db }) => {
     let attempts = 0;
     const flakyLlm: LlmClient = {
       async complete() {
@@ -63,7 +62,7 @@ describe("food_entries (Postgres)", () => {
 });
 
 function postgresBot(db: Db, options: { llmResponse?: LlmResponse; llm?: LlmClient }) {
-  return testBot({ transaction: createTransaction(db), ...options });
+  return testBot({ db, ...options });
 }
 
 function logCottageCheese(): LlmResponse {

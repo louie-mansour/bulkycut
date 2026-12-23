@@ -1,11 +1,12 @@
 import type { LlmClient } from "../client/anthropic/anthropicLlmClient.js";
 import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
 import type { Logger } from "../logger/logger.js";
+import type { FoodEntry } from "../model/foodEntry.js";
 import { logDateOf } from "../model/logDate.js";
 import { scaleToPortion } from "../model/nutrition.js";
 import type { FoodEntryRepository, NewFoodEntryRecord } from "../repository/foodEntryRepository.js";
-import type { Transaction } from "../repository/transaction.js";
-import { runAgent, type AgentFoodEntry } from "./agent.js";
+import type { Repositories, Transaction } from "../repository/transaction.js";
+import { respondToMessage, type AgentResponse } from "./agent.js";
 import { renderFoodLogReply } from "./foodLogReply.js";
 import { escapeHtml } from "./telegramHtml.js";
 
@@ -35,6 +36,7 @@ export type VoiceNote = {
 
 export type MessageServiceDependencies = {
   logger: Logger;
+  repositories: Repositories;
   transaction: Transaction;
   transcriber: Transcriber;
   llm: LlmClient;
@@ -44,6 +46,7 @@ export type MessageServiceDependencies = {
 
 export function createMessageService({
   logger,
+  repositories,
   transaction,
   transcriber,
   llm,
@@ -60,20 +63,41 @@ export function createMessageService({
         "Incoming message",
       );
 
-      // Keep message deduplication and food entry writes atomic so failed attempts can be retried.
-      return await transaction(async ({ users, incomingMessages, foodEntries }) => {
-        const user = await users.findOrCreate(message.telegramUserId);
+      if (input.type === "voice" && input.voiceNote.durationSeconds > maxVoiceNoteSeconds) {
+        const { durationSeconds } = input.voiceNote;
+        logger.warn({ voiceNoteSeconds: durationSeconds, maxVoiceNoteSeconds }, "Skipped an over-long voice note");
+        return `That voice note is ${durationSeconds} s long. Please keep voice notes under ${maxVoiceNoteSeconds} s.`;
+      }
 
+      const user = await repositories.users.findOrCreate(message.telegramUserId);
+      // Fast path for handling committed redeliveries of the user's message; the unique insert below handles concurrent duplicates.
+      if (await repositories.incomingMessages.find(user.id, message.telegramMessageId)) {
+        logSkippedRedelivery(message);
+        return undefined;
+      }
+
+      const today = logDateOf(message.sentAt, defaultTimeZone);
+      // Outside the transaction, so no connection or row lock is held while external services respond.
+      // Nothing is written before this succeeds, so a failed attempt leaves no trace and its redelivery is processed.
+      const text = input.type === "text" ? input.text : await transcribeVoiceNote(input.voiceNote);
+      // Not stored, so a redelivery is transcribed again.
+      if (input.type === "voice" && text === "") return "🎤 I couldn't hear anything in that voice note.";
+      const agentResponse = await respondToMessage(llm, {
+        message: text,
+        sentAt: message.sentAt,
+        timeZone: defaultTimeZone,
+        today,
+      });
+
+      return await transaction(async ({ incomingMessages, foodEntries }) => {
         const stored = await incomingMessages.create({
           userId: user.id,
           telegramUpdateId: message.telegramUpdateId,
           telegramMessageId: message.telegramMessageId,
         });
+        // A copy that arrived alongside this one got here first.
         if (!stored) {
-          logger.warn(
-            { telegramUpdateId: message.telegramUpdateId, telegramMessageId: message.telegramMessageId },
-            "Skipped a message that was already received",
-          );
+          logSkippedRedelivery(message);
           return undefined;
         }
 
@@ -81,38 +105,20 @@ export function createMessageService({
           userId: user.id,
           incomingMessageId: stored.id,
           sentAt: message.sentAt,
-          today: logDateOf(message.sentAt, defaultTimeZone),
+          today,
         };
-
-        if (input.type === "text") return await replyToFoodMessage(foodEntries, context, input.text);
-
-        const { voiceNote } = input;
-        if (voiceNote.durationSeconds > maxVoiceNoteSeconds) {
-          const { durationSeconds } = voiceNote;
-          logger.warn({ voiceNoteSeconds: durationSeconds, maxVoiceNoteSeconds }, "Skipped an over-long voice note");
-          return `That voice note is ${durationSeconds} s long. Please keep voice notes under ${maxVoiceNoteSeconds} s.`;
-        }
-
-        const transcript = await transcribeVoiceNote(voiceNote);
-        if (transcript === "") return "🎤 I couldn't hear anything in that voice note.";
-
-        const reply = await replyToFoodMessage(foodEntries, context, transcript);
-        return `🎤 "${escapeHtml(transcript)}"\n\n${reply}`;
+        const reply = await saveFoodEntries(foodEntries, context, agentResponse);
+        if (input.type === "text") return reply;
+        return `🎤 "${escapeHtml(text)}"\n\n${reply}`;
       });
     },
   };
 
-  async function replyToFoodMessage(
+  async function saveFoodEntries(
     foodEntries: FoodEntryRepository,
     context: FoodMessageContext,
-    text: string,
+    agentResponse: AgentResponse,
   ): Promise<string> {
-    const agentResponse = await runAgent(llm, {
-      message: text,
-      sentAt: context.sentAt,
-      timeZone: defaultTimeZone,
-      today: context.today,
-    });
     if (agentResponse.foodEntries.length === 0) return escapeHtml(agentResponse.text);
 
     const logged = await foodEntries.create(
@@ -123,6 +129,13 @@ export function createMessageService({
     const touchedDays = [...new Set(logged.map((entry) => entry.logDate))];
     const dayEntries = await foodEntries.findByLogDates(context.userId, touchedDays);
     return renderFoodLogReply({ logged, dayEntries, today: context.today, agentText: agentResponse.text });
+  }
+
+  function logSkippedRedelivery(message: IncomingMessage) {
+    logger.warn(
+      { telegramUpdateId: message.telegramUpdateId, telegramMessageId: message.telegramMessageId },
+      "Skipped a message that was already received",
+    );
   }
 
   async function transcribeVoiceNote(voiceNote: VoiceNote): Promise<string> {
@@ -147,18 +160,18 @@ type FoodMessageContext = {
   today: string;
 };
 
-function newFoodEntryRecord(entry: AgentFoodEntry, context: FoodMessageContext): NewFoodEntryRecord {
+function newFoodEntryRecord(entry: FoodEntry, context: FoodMessageContext): NewFoodEntryRecord {
   return {
     userId: context.userId,
     incomingMessageId: context.incomingMessageId,
-    logDate: entry.logDate ?? context.today,
+    logDate: entry.logDate,
     eatenAt: context.sentAt,
     mealType: entry.mealType,
     foodName: entry.foodName,
     quantity: entry.quantity,
     unit: entry.unit,
     grams: entry.grams,
-    gramsSource: entry.gramsStated ? "stated" : "llm_estimate",
+    gramsSource: entry.gramsSource,
     caloriesPer100g: entry.per100g.calories,
     proteinPer100g: entry.per100g.proteinG,
     carbsPer100g: entry.per100g.carbsG,

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { LlmClient, LlmTool } from "../client/anthropic/anthropicLlmClient.js";
-import { MEAL_TYPES, type MealType } from "../model/mealType.js";
-import type { Nutrition } from "../model/nutrition.js";
+import type { FoodEntry } from "../model/foodEntry.js";
+import { MEAL_TYPES } from "../model/mealType.js";
 
 export type AgentRequest = {
   message: string;
@@ -12,34 +12,22 @@ export type AgentRequest = {
 
 export type AgentResponse = {
   text: string;
-  foodEntries: AgentFoodEntry[];
-};
-
-export type AgentFoodEntry = {
-  foodName: string;
-  quantity: number;
-  unit: string;
-  grams: number;
-  gramsStated: boolean;
-  mealType: MealType;
-  logDate: string | undefined;
-  assumptions: string | undefined;
-  per100g: Nutrition;
+  foodEntries: FoodEntry[];
 };
 
 // Runs the agent for one message, in one Claude call. Tool results are never sent back for a second turn
 // (PRD §12.1): code renders the reply from what it saved.
-export async function runAgent(llm: LlmClient, request: AgentRequest): Promise<AgentResponse> {
+export async function respondToMessage(llm: LlmClient, request: AgentRequest): Promise<AgentResponse> {
   const llmResponse = await llm.complete({
     system: SYSTEM_PROMPT,
     userMessage: userMessageFor(request),
     tools: [LOG_FOOD_ENTRIES_TOOL],
   });
 
-  const foodEntries: AgentFoodEntry[] = [];
+  const foodEntries: FoodEntry[] = [];
   for (const toolCall of llmResponse.toolCalls) {
     if (toolCall.name !== LOG_FOOD_ENTRIES_TOOL.name) throw new AgentError(`Claude called an unknown tool: ${toolCall.name}`);
-    foodEntries.push(...parseLogFoodEntries(toolCall.input));
+    foodEntries.push(...parseLogFoodEntries(toolCall.input, request.today));
   }
   return { text: llmResponse.text, foodEntries };
 }
@@ -99,17 +87,17 @@ function userMessageFor({ message, sentAt, timeZone, today }: AgentRequest): str
   return `Local time: ${formatLocalTime(sentAt, timeZone)} (${timeZone})\nToday's log_date: ${today}\n\nMessage:\n${message}`;
 }
 
-function parseLogFoodEntries(input: unknown): AgentFoodEntry[] {
+function parseLogFoodEntries(input: unknown, today: string): FoodEntry[] {
   const parsed = logFoodEntriesInput.safeParse(input);
   if (!parsed.success) throw new AgentError(`Claude sent invalid log_food_entries input: ${z.prettifyError(parsed.error)}`);
   return parsed.data.entries.map((entry) => ({
+    logDate: entry.log_date ?? today,
+    mealType: entry.meal_type,
     foodName: entry.food_name,
     quantity: entry.quantity,
     unit: entry.unit,
     grams: entry.grams,
-    gramsStated: entry.grams_stated,
-    mealType: entry.meal_type,
-    logDate: entry.log_date,
+    gramsSource: entry.grams_stated ? "stated" : "llm_estimate",
     assumptions: entry.assumption,
     per100g: {
       calories: entry.calories_per_100g,

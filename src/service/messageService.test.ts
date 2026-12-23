@@ -30,6 +30,12 @@ describe("messageService", () => {
     expect(await messages.service.handleIncomingMessage(incoming())).toBeUndefined();
   });
 
+  it("returns no reply, saving no entries, when a concurrent copy of the message is stored first", async () => {
+    const messages = messageService({ storedConcurrently: true, llmResponse: logFoodEntries(toast()) });
+    expect(await messages.service.handleIncomingMessage(incoming())).toBeUndefined();
+    expect(messages.foodEntryCreateCalls).toEqual([]);
+  });
+
   describe("text messages", () => {
     it("replies with the agent's text, HTML-escaped, when nothing is logged", async () => {
       const messages = messageService({ llmResponse: { text: "How much did you have? <½ cup?>", toolCalls: [] } });
@@ -163,6 +169,12 @@ describe("messageService", () => {
       expect(messages.writesOutsideTransaction).toBe(0);
       expect(messages.transactionCount).toBe(1);
     });
+
+    it("calls Claude and the transcriber before the transaction opens", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(toast()) });
+      await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }));
+      expect(messages.externalCallsInTransaction).toBe(0);
+    });
   });
 
   describe("voice notes", () => {
@@ -188,7 +200,7 @@ describe("messageService", () => {
       expect(messages.transcribeCalls).toEqual([audio]);
     });
 
-    it("stores the message before transcribing, and stores no audio", async () => {
+    it("stores the message but not its audio", async () => {
       const messages = messageService();
       await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 3, input: voice(voiceNote()) }));
       expect(messages.createCalls).toEqual([{ userId: 1, telegramUpdateId: 1, telegramMessageId: 3 }]);
@@ -212,6 +224,13 @@ describe("messageService", () => {
       expect(messages.completeCalls).toEqual([]);
     });
 
+    it("declines a voice note over the limit without touching the database", async () => {
+      const messages = messageService({ maxVoiceNoteSeconds: 60 });
+      await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote({ durationSeconds: 61 })) }));
+      expect(messages.findOrCreateCalls).toEqual([]);
+      expect(messages.createCalls).toEqual([]);
+    });
+
     it("transcribes a voice note exactly at the limit", async () => {
       const messages = messageService({ maxVoiceNoteSeconds: 60, transcript: "ok" });
       await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote({ durationSeconds: 60 })) }));
@@ -231,6 +250,7 @@ const INDENT = "\u00a0\u00a0\u00a0";
 
 function messageService({
   alreadyStored = false,
+  storedConcurrently = false,
   transcript = "hello",
   llmResponse = { text: "Hi!", toolCalls: [] } as LlmResponse,
   llmText,
@@ -238,6 +258,8 @@ function messageService({
   defaultTimeZone = "UTC",
 }: {
   alreadyStored?: boolean;
+  // The early check misses the message, but the insert in the transaction finds it.
+  storedConcurrently?: boolean;
   transcript?: string;
   llmResponse?: LlmResponse;
   llmText?: string;
@@ -247,8 +269,12 @@ function messageService({
   let inTransaction = false;
   let transactionCount = 0;
   let writesOutsideTransaction = 0;
+  let externalCallsInTransaction = 0;
   function recordWrite() {
     if (!inTransaction) writesOutsideTransaction += 1;
+  }
+  function recordExternalCall() {
+    if (inTransaction) externalCallsInTransaction += 1;
   }
 
   const findOrCreateCalls: number[] = [];
@@ -261,10 +287,15 @@ function messageService({
 
   const createCalls: NewIncomingMessageRecord[] = [];
   const incomingMessages: IncomingMessageRepository = {
+    async find(userId, telegramMessageId) {
+      return alreadyStored
+        ? { id: 1, userId, telegramUpdateId: 1, telegramMessageId, createdAt: new Date() }
+        : undefined;
+    },
     async create(values) {
       recordWrite();
       createCalls.push(values);
-      return alreadyStored ? undefined : { id: 1, createdAt: new Date(), ...values };
+      return alreadyStored || storedConcurrently ? undefined : { id: 1, createdAt: new Date(), ...values };
     },
   };
 
@@ -291,6 +322,7 @@ function messageService({
   const transcribeCalls: Audio[] = [];
   const transcriber: Transcriber = {
     async transcribe(audio) {
+      recordExternalCall();
       transcribeCalls.push(audio);
       return transcript;
     },
@@ -299,18 +331,21 @@ function messageService({
   const completeCalls: LlmRequest[] = [];
   const llm: LlmClient = {
     async complete(request) {
+      recordExternalCall();
       completeCalls.push(request);
       return llmText === undefined ? llmResponse : { ...llmResponse, text: llmText };
     },
   };
 
+  const repositories = { users, incomingMessages, foodEntries };
   const service = createMessageService({
     logger: createLogger("silent"),
+    repositories,
     async transaction(work) {
       transactionCount += 1;
       inTransaction = true;
       try {
-        return await work({ users, incomingMessages, foodEntries });
+        return await work(repositories);
       } finally {
         inTransaction = false;
       }
@@ -332,6 +367,9 @@ function messageService({
     },
     get writesOutsideTransaction() {
       return writesOutsideTransaction;
+    },
+    get externalCallsInTransaction() {
+      return externalCallsInTransaction;
     },
   };
 }

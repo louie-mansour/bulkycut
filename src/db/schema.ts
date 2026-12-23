@@ -1,4 +1,5 @@
 import { bigint, date, doublePrecision, index, integer, pgEnum, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { GRAMS_SOURCES } from "../model/foodEntry.js";
 import { MEAL_TYPES } from "../model/mealType.js";
 
 // Profile columns (timezone, sex, goal, …) are added by M3.2's migration.
@@ -32,8 +33,7 @@ export const incomingMessages = pgTable(
 
 export const mealType = pgEnum("meal_type", MEAL_TYPES);
 
-// M7 adds usda_portion.
-export const gramsSource = pgEnum("grams_source", ["stated", "llm_estimate"]);
+export const gramsSource = pgEnum("grams_source", GRAMS_SOURCES);
 
 // description and source are added by the milestones that first fill them, deleted_at by M1.6's
 // and updated_at by the corrections milestone's migration.
