@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { LlmClient, LlmTool } from "../client/anthropic/anthropicLlmClient.js";
+import { MEAL_TYPES, type MealType } from "../model/mealType.js";
 import type { Nutrition } from "../model/nutrition.js";
 
 export type AgentRequest = {
@@ -14,8 +15,6 @@ export type AgentResponse = {
   foodEntries: AgentFoodEntry[];
 };
 
-export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
-
 export type AgentFoodEntry = {
   foodName: string;
   quantity: number;
@@ -23,9 +22,8 @@ export type AgentFoodEntry = {
   grams: number;
   gramsStated: boolean;
   mealType: MealType;
-  // Absent when the agent leaves it out; the caller falls back to today's log_date.
   logDate: string | undefined;
-  assumption: string | undefined;
+  assumptions: string | undefined;
   per100g: Nutrition;
 };
 
@@ -74,7 +72,7 @@ const logFoodEntriesInput = z.object({
         unit: z.string().min(1),
         grams: z.number().positive(),
         grams_stated: z.boolean().describe("true only when the user stated the weight in grams"),
-        meal_type: z.enum(["breakfast", "lunch", "dinner", "snack"]),
+        meal_type: z.enum(MEAL_TYPES),
         log_date: z
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -112,7 +110,7 @@ function parseLogFoodEntries(input: unknown): AgentFoodEntry[] {
     gramsStated: entry.grams_stated,
     mealType: entry.meal_type,
     logDate: entry.log_date,
-    assumption: entry.assumption,
+    assumptions: entry.assumption,
     per100g: {
       calories: entry.calories_per_100g,
       proteinG: entry.protein_per_100g,

@@ -60,8 +60,7 @@ export function createMessageService({
         "Incoming message",
       );
 
-      // The incoming_messages row commits only with its entries. If handling fails, the row rolls back too,
-      // so a resend is processed instead of skipped as already received.
+      // Keep message deduplication and food entry writes atomic so failed attempts can be retried.
       return await transaction(async ({ users, incomingMessages, foodEntries }) => {
         const user = await users.findOrCreate(message.telegramUserId);
 
@@ -166,6 +165,6 @@ function newFoodEntryRecord(entry: AgentFoodEntry, context: FoodMessageContext):
     fatPer100g: entry.per100g.fatG,
     alcoholPer100g: entry.per100g.alcoholG,
     ...scaleToPortion(entry.per100g, entry.grams),
-    assumptions: entry.assumption ?? null,
+    assumptions: entry.assumptions ?? null,
   };
 }

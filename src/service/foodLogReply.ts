@@ -1,7 +1,7 @@
 import { previousDate } from "../model/logDate.js";
+import type { MealType } from "../model/mealType.js";
 import { sumNutrition, type Nutrition } from "../model/nutrition.js";
 import type { FoodEntryRecord } from "../repository/foodEntryRepository.js";
-import type { MealType } from "./agent.js";
 import { escapeHtml } from "./telegramHtml.js";
 
 export type LoggedEntry = Pick<
