@@ -3,17 +3,45 @@ import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
 import type { Logger } from "../logger/logger.js";
 import type { FoodEntry } from "../model/foodEntry.js";
 import { logDateOf } from "../model/logDate.js";
-import { scaleToPortion } from "../model/nutrition.js";
-import type { FoodEntryRepository, NewFoodEntryRecord } from "../repository/foodEntryRepository.js";
+import { scaleToPortion, type Nutrition } from "../model/nutrition.js";
+import type { FoodEntryRecord, FoodEntryRepository, NewFoodEntryRecord } from "../repository/foodEntryRepository.js";
 import type { Repositories, Transaction } from "../repository/transaction.js";
 import { respondToMessage, type AgentResponse } from "./agent.js";
-import { renderFoodLogReply } from "./foodLogReply.js";
-import { escapeHtml } from "./telegramHtml.js";
 
 export type MessageService = {
-  // Replies are Telegram HTML.
-  handleIncomingMessage(message: IncomingMessage): Promise<string | undefined>;
+  handleIncomingMessage(message: IncomingMessage): Promise<Reply | undefined>;
 };
+
+export type Reply =
+  | ({ type: "foodLogged"; transcript?: string } & FoodLog)
+  | { type: "agentText"; transcript?: string; text: string }
+  | { type: "voiceNoteTooLong"; durationSeconds: number; maxVoiceNoteSeconds: number }
+  | { type: "emptyVoiceNote" };
+
+export type FoodLog = {
+  // The entries this message logged, in the order the agent listed them.
+  logged: LoggedEntry[];
+  // Every entry on the days `logged` touches, including ones from earlier messages.
+  dayEntries: (Nutrition & Pick<LoggedEntry, "logDate">)[];
+  today: string;
+  agentText: string;
+};
+
+export type LoggedEntry = Pick<
+  FoodEntryRecord,
+  | "logDate"
+  | "mealType"
+  | "foodName"
+  | "quantity"
+  | "unit"
+  | "grams"
+  | "assumptions"
+  | "calories"
+  | "proteinG"
+  | "carbsG"
+  | "fatG"
+  | "alcoholG"
+>;
 
 export type IncomingMessage = {
   telegramUserId: number;
@@ -66,7 +94,7 @@ export function createMessageService({
       if (input.type === "voice" && input.voiceNote.durationSeconds > maxVoiceNoteSeconds) {
         const { durationSeconds } = input.voiceNote;
         logger.warn({ voiceNoteSeconds: durationSeconds, maxVoiceNoteSeconds }, "Skipped an over-long voice note");
-        return `That voice note is ${durationSeconds} s long. Please keep voice notes under ${maxVoiceNoteSeconds} s.`;
+        return { type: "voiceNoteTooLong", durationSeconds, maxVoiceNoteSeconds };
       }
 
       const user = await repositories.users.findOrCreate(message.telegramUserId);
@@ -81,7 +109,7 @@ export function createMessageService({
       // Nothing is written before this succeeds, so a failed attempt leaves no trace and its redelivery is processed.
       const text = input.type === "text" ? input.text : await transcribeVoiceNote(input.voiceNote);
       // Not stored, so a redelivery is transcribed again.
-      if (input.type === "voice" && text === "") return "🎤 I couldn't hear anything in that voice note.";
+      if (input.type === "voice" && text === "") return { type: "emptyVoiceNote" };
       const agentResponse = await respondToMessage(llm, {
         message: text,
         sentAt: message.sentAt,
@@ -108,8 +136,7 @@ export function createMessageService({
           today,
         };
         const reply = await saveFoodEntries(foodEntries, context, agentResponse);
-        if (input.type === "text") return reply;
-        return `🎤 "${escapeHtml(text)}"\n\n${reply}`;
+        return input.type === "voice" ? { ...reply, transcript: text } : reply;
       });
     },
   };
@@ -118,8 +145,8 @@ export function createMessageService({
     foodEntries: FoodEntryRepository,
     context: FoodMessageContext,
     agentResponse: AgentResponse,
-  ): Promise<string> {
-    if (agentResponse.foodEntries.length === 0) return escapeHtml(agentResponse.text);
+  ): Promise<Extract<Reply, { type: "foodLogged" | "agentText" }>> {
+    if (agentResponse.foodEntries.length === 0) return { type: "agentText", text: agentResponse.text };
 
     const logged = await foodEntries.create(
       agentResponse.foodEntries.map((entry) => newFoodEntryRecord(entry, context)),
@@ -128,7 +155,7 @@ export function createMessageService({
 
     const touchedDays = [...new Set(logged.map((entry) => entry.logDate))];
     const dayEntries = await foodEntries.findByLogDates(context.userId, touchedDays);
-    return renderFoodLogReply({ logged, dayEntries, today: context.today, agentText: agentResponse.text });
+    return { type: "foodLogged", logged, dayEntries, today: context.today, agentText: agentResponse.text };
   }
 
   function logSkippedRedelivery(message: IncomingMessage) {

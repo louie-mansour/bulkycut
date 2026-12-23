@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { renderFoodLogReply, type LoggedEntry } from "./foodLogReply.js";
+import type { LoggedEntry } from "../service/messageService.js";
+import { renderFoodLogReply } from "./foodLogReply.js";
 
 const INDENT = "\u00a0\u00a0\u00a0";
 const TODAY = "2026-12-21";

@@ -37,10 +37,10 @@ describe("messageService", () => {
   });
 
   describe("text messages", () => {
-    it("replies with the agent's text, HTML-escaped, when nothing is logged", async () => {
-      const messages = messageService({ llmResponse: { text: "How much did you have? <½ cup?>", toolCalls: [] } });
+    it("replies with the agent's text when nothing is logged", async () => {
+      const messages = messageService({ llmResponse: { text: "How much did you have?", toolCalls: [] } });
       const reply = await messages.service.handleIncomingMessage(incoming({ input: text("I had some of that") }));
-      expect(reply).toBe("How much did you have? &lt;½ cup?&gt;");
+      expect(reply).toStrictEqual({ type: "agentText", text: "How much did you have?" });
       expect(messages.foodEntryCreateCalls).toEqual([]);
     });
 
@@ -118,7 +118,7 @@ describe("messageService", () => {
       expect(messages.foodEntryCreateCalls[0]![0]!.logDate).toBe("2026-12-21");
     });
 
-    it("replies with the breakdown, today's totals, the assumption and the agent's text", async () => {
+    it("replies with the logged entries in the agent's order, today's log_date and the agent's text", async () => {
       const messages = messageService({
         llmResponse: logFoodEntries(toast(), cottageCheese()),
         llmText: "Solid protein start.",
@@ -126,28 +126,26 @@ describe("messageService", () => {
       const reply = await messages.service.handleIncomingMessage(
         incoming({ sentAt: new Date("2026-12-21T08:14:00Z"), input: text("toast and cottage cheese") }),
       );
-      expect(reply).toBe(
-        [
-          "<b>🍳 Breakfast</b>",
-          "• Whole-wheat toast · 2 slices (64 g)",
-          `${INDENT}160 kcal · P 8 · C 28 · F 2`,
-          "• Cottage cheese 2% · 200 g",
-          `${INDENT}162 kcal · P 24 · C 9 · F 4`,
-          "",
-          "<b>Today:</b> 322 kcal · P 32 · C 37 · F 6",
-          "",
-          "<i>Assumed whole-wheat bread.</i>",
-          "",
-          "Solid protein start.",
-        ].join("\n"),
-      );
+      expect(reply).toMatchObject({
+        type: "foodLogged",
+        logged: [
+          { foodName: "Whole-wheat toast", calories: 160, assumptions: "Assumed whole-wheat bread." },
+          { foodName: "Cottage cheese 2%", calories: 162, assumptions: null },
+        ],
+        today: "2026-12-21",
+        agentText: "Solid protein start.",
+      });
     });
 
-    it("includes entries from earlier messages in today's totals", async () => {
+    it("includes entries from earlier messages in the day's entries", async () => {
       const messages = messageService({ llmResponse: logFoodEntries(cottageCheese()) });
       await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 1 }));
       const reply = await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2 }));
-      expect(reply).toContain("<b>Today:</b> 324 kcal · P 48 · C 18 · F 8");
+      expect(reply).toMatchObject({
+        type: "foodLogged",
+        logged: [{ calories: 162 }],
+        dayEntries: [{ calories: 162 }, { calories: 162 }],
+      });
     });
 
     it("throws, saving nothing, when the tool input is invalid", async () => {
@@ -178,13 +176,19 @@ describe("messageService", () => {
   });
 
   describe("voice notes", () => {
-    it("replies with the transcript, HTML-escaped, then the agent's reply", async () => {
+    it("replies with the transcript alongside the agent's reply", async () => {
       const messages = messageService({
-        transcript: "two slices of <toast>",
+        transcript: "two slices of toast",
         llmResponse: { text: "Which bread?", toolCalls: [] },
       });
       const reply = await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }));
-      expect(reply).toBe('🎤 "two slices of &lt;toast&gt;"\n\nWhich bread?');
+      expect(reply).toStrictEqual({ type: "agentText", transcript: "two slices of toast", text: "Which bread?" });
+    });
+
+    it("replies with the transcript alongside the logged entries", async () => {
+      const messages = messageService({ transcript: "two slices of toast", llmResponse: logFoodEntries(toast()) });
+      const reply = await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }));
+      expect(reply).toMatchObject({ type: "foodLogged", transcript: "two slices of toast" });
     });
 
     it("sends the transcript to Claude as the user's message", async () => {
@@ -218,7 +222,7 @@ describe("messageService", () => {
       const messages = messageService({ maxVoiceNoteSeconds: 60 });
       const note = voiceNote({ durationSeconds: 61 });
       const reply = await messages.service.handleIncomingMessage(incoming({ input: voice(note) }));
-      expect(reply).toBe("That voice note is 61 s long. Please keep voice notes under 60 s.");
+      expect(reply).toStrictEqual({ type: "voiceNoteTooLong", durationSeconds: 61, maxVoiceNoteSeconds: 60 });
       expect(note.downloads).toBe(0);
       expect(messages.transcribeCalls).toEqual([]);
       expect(messages.completeCalls).toEqual([]);
@@ -240,13 +244,11 @@ describe("messageService", () => {
     it("says so, without calling Claude, when the transcript is empty", async () => {
       const messages = messageService({ transcript: "" });
       const reply = await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }));
-      expect(reply).toBe("🎤 I couldn't hear anything in that voice note.");
+      expect(reply).toStrictEqual({ type: "emptyVoiceNote" });
       expect(messages.completeCalls).toEqual([]);
     });
   });
 });
-
-const INDENT = "\u00a0\u00a0\u00a0";
 
 function messageService({
   alreadyStored = false,

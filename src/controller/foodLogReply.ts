@@ -1,36 +1,11 @@
 import { previousDate } from "../model/logDate.js";
 import type { MealType } from "../model/mealType.js";
 import { sumNutrition, type Nutrition } from "../model/nutrition.js";
-import type { FoodEntryRecord } from "../repository/foodEntryRepository.js";
+import type { FoodLog, LoggedEntry } from "../service/messageService.js";
 import { escapeHtml } from "./telegramHtml.js";
 
-export type LoggedEntry = Pick<
-  FoodEntryRecord,
-  | "logDate"
-  | "mealType"
-  | "foodName"
-  | "quantity"
-  | "unit"
-  | "grams"
-  | "assumptions"
-  | "calories"
-  | "proteinG"
-  | "carbsG"
-  | "fatG"
-  | "alcoholG"
->;
-
-export type FoodLogReplyInput = {
-  // The entries this message logged, in the order the agent listed them.
-  logged: LoggedEntry[];
-  // Every entry on the days `logged` touches, including ones from earlier messages.
-  dayEntries: (Nutrition & Pick<LoggedEntry, "logDate">)[];
-  today: string;
-  agentText: string;
-};
-
 // Renders the food-log reply in Telegram HTML, in the PRD §12.1 format.
-export function renderFoodLogReply({ logged, dayEntries, today, agentText }: FoodLogReplyInput): string {
+export function renderFoodLogReply({ logged, dayEntries, today, agentText }: FoodLog): string {
   const sections = mealGroups(logged).map((group) =>
     [mealHeader(group.mealType, group.logDate, today), ...group.entries.flatMap(itemLines)].join("\n"),
   );

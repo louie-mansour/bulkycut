@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { renderReply } from "./renderReply.js";
+
+describe("renderReply", () => {
+  it("HTML-escapes the agent's text", () => {
+    expect(renderReply({ type: "agentText", text: "How much did you have? <½ cup?>" })).toBe(
+      "How much did you have? &lt;½ cup?&gt;",
+    );
+  });
+
+  it("puts the transcript, HTML-escaped, before the agent's text", () => {
+    expect(renderReply({ type: "agentText", transcript: "two slices of <toast>", text: "Which bread?" })).toBe(
+      '🎤 "two slices of &lt;toast&gt;"\n\nWhich bread?',
+    );
+  });
+
+  it("puts the transcript before the food log", () => {
+    const reply = renderReply({
+      type: "foodLogged",
+      transcript: "a cup of rice",
+      logged: [
+        {
+          logDate: "2026-12-21",
+          mealType: "dinner",
+          foodName: "Rice",
+          quantity: 1,
+          unit: "cup",
+          grams: 158,
+          assumptions: null,
+          calories: 205,
+          proteinG: 4,
+          carbsG: 45,
+          fatG: 0,
+          alcoholG: 0,
+        },
+      ],
+      dayEntries: [],
+      today: "2026-12-21",
+      agentText: "",
+    });
+    expect(reply.startsWith('🎤 "a cup of rice"\n\n<b>🍽️ Dinner</b>\n')).toBe(true);
+  });
+
+  it("asks for a shorter voice note", () => {
+    expect(renderReply({ type: "voiceNoteTooLong", durationSeconds: 61, maxVoiceNoteSeconds: 60 })).toBe(
+      "That voice note is 61 s long. Please keep voice notes under 60 s.",
+    );
+  });
+
+  it("says when a voice note had no speech", () => {
+    expect(renderReply({ type: "emptyVoiceNote" })).toBe("🎤 I couldn't hear anything in that voice note.");
+  });
+});

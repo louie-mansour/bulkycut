@@ -2,6 +2,7 @@ import { Composer, type Context, type Filter } from "grammy";
 import type { TelegramFileClient } from "../client/telegram/telegramFiles.js";
 import type { Audio } from "../client/groq/groqTranscriber.js";
 import type { MessageService, UserInput } from "../service/messageService.js";
+import { renderReply } from "./renderReply.js";
 
 export function createTelegramController(messages: MessageService, files: TelegramFileClient): Composer<Context> {
   const router = new Composer<Context>();
@@ -29,7 +30,7 @@ async function handleMessage(ctx: Filter<Context, "message">, messages: MessageS
     input,
   });
   // No response means Telegram resent a message that was already received, so it gets no second reply.
-  if (response !== undefined) await ctx.reply(response, { parse_mode: "HTML" });
+  if (response !== undefined) await ctx.reply(renderReply(response), { parse_mode: "HTML" });
 }
 
 async function downloadVoiceNote(ctx: Context, files: TelegramFileClient): Promise<Audio> {
