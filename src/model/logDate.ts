@@ -14,7 +14,7 @@ export function previousDate(date: string): string {
   return day.toISOString().slice(0, 10);
 }
 
-function localDateAndHour(instant: Date, timeZone: string): { date: string; hour: number } {
+export function localDateAndHour(instant: Date, timeZone: string): { date: string; hour: number } {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",

@@ -44,17 +44,24 @@ describe("messageService", () => {
       expect(messages.foodEntryCreateCalls).toEqual([]);
     });
 
-    it("sends the text to Claude with the local time, today's log_date and the log_food_entries tool", async () => {
+    it("sends the text to Claude with the local time, its meal, today's log_date and the log_food_entries tool", async () => {
       const messages = messageService();
       await messages.service.handleIncomingMessage(
         incoming({ sentAt: new Date("2026-12-21T08:14:00Z"), input: text("two eggs") }),
       );
       const [request] = messages.completeCalls;
       expect(request!.userMessage).toBe(
-        "Local time: Mon, 21 Dec 2026, 08:14 (UTC)\nToday's log_date: 2026-12-21\n\nMessage:\ntwo eggs",
+        "Local time: Mon, 21 Dec 2026, 08:14 (UTC)\nMeal for the local time: breakfast\nToday's log_date: 2026-12-21\n\nMessage:\ntwo eggs",
       );
       expect(request!.system).toContain("log_food_entries");
       expect(request!.tools.map((tool) => tool.name)).toEqual(["log_food_entries"]);
+    });
+
+    it("gives Claude the meal for the local time in the default timezone", async () => {
+      const messages = messageService({ defaultTimeZone: "America/Toronto" });
+      // 18:30 UTC is 13:30 in Toronto.
+      await messages.service.handleIncomingMessage(incoming({ sentAt: new Date("2026-12-21T18:30:00Z") }));
+      expect(messages.completeCalls[0]!.userMessage).toContain("Meal for the local time: lunch\n");
     });
 
     it("doesn't call Claude for a resent message", async () => {
@@ -135,6 +142,36 @@ describe("messageService", () => {
         today: "2026-12-21",
         agentText: "Solid protein start.",
       });
+    });
+
+    it("saves every item of several meals from one call, each with its own meal type and log_date", async () => {
+      const messages = messageService({
+        llmResponse: logFoodEntries(
+          toast({ log_date: "2026-12-20", meal_type: "snack" }),
+          cottageCheese(),
+          toast({ food_name: "Apple", quantity: 1, unit: "apple", meal_type: "snack" }),
+        ),
+      });
+      await messages.service.handleIncomingMessage(
+        incoming({
+          sentAt: new Date("2026-12-21T12:00:00Z"),
+          input: text("yesterday I had toast as a snack, today cottage cheese for breakfast and an apple as a snack"),
+        }),
+      );
+      expect(messages.foodEntryCreateCalls).toHaveLength(1);
+      expect(
+        messages.foodEntryCreateCalls[0]!.map(({ foodName, quantity, unit, mealType, logDate }) => ({
+          foodName,
+          quantity,
+          unit,
+          mealType,
+          logDate,
+        })),
+      ).toEqual([
+        { foodName: "Whole-wheat toast", quantity: 2, unit: "slices", mealType: "snack", logDate: "2026-12-20" },
+        { foodName: "Cottage cheese 2%", quantity: 200, unit: "g", mealType: "breakfast", logDate: "2026-12-21" },
+        { foodName: "Apple", quantity: 1, unit: "apple", mealType: "snack", logDate: "2026-12-21" },
+      ]);
     });
 
     it("includes entries from earlier messages in the day's entries", async () => {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { LlmClient, LlmTool } from "../client/anthropic/anthropicLlmClient.js";
 import type { FoodEntry } from "../model/foodEntry.js";
-import { MEAL_TYPES } from "../model/mealType.js";
+import { MEAL_TYPES, mealTypeAt } from "../model/mealType.js";
 
 export type AgentRequest = {
   message: string;
@@ -39,12 +39,13 @@ export class AgentError extends Error {
 const SYSTEM_PROMPT = `You are Bulky-Cut, a Telegram bot that logs what the user eats.
 
 When the user tells you what they ate, call log_food_entries once, with every food item in that one call.
+- One message can describe a whole meal or several meals ("breakfast was eggs and toast, and for a snack I had an apple"). Log each food or drink as its own entry, with its own quantity, unit, meal_type and log_date.
 - Nutrition values are per 100 g, from your own knowledge. Never give per-portion values: code scales them by grams.
 - Per-100 g calories include alcohol at 7 kcal/g.
 - If the user states the weight in grams, use it and set grams_stated to true. Otherwise estimate grams from the portion (1 slice of bread ≈ 32 g) and set grams_stated to false.
 - food_name is natural, short and in sentence case: "Whole-wheat toast", "Cottage cheese 2%".
 - unit reads right with its quantity: "slices", not "slice". For a weight in grams, use unit "g".
-- meal_type comes from what the user says, or from the local time if they don't say.
+- meal_type comes from what the user says about that item ("for lunch", "this morning", "last night"). If they don't say, use the meal for the local time.
 - log_date is today's log_date unless the user names another day ("yesterday").
 - When you had to guess something that changes the numbers, say so in assumption as one short sentence: "Assumed whole-wheat bread."
 
@@ -84,7 +85,13 @@ const LOG_FOOD_ENTRIES_TOOL: LlmTool = {
 };
 
 function userMessageFor({ message, sentAt, timeZone, today }: AgentRequest): string {
-  return `Local time: ${formatLocalTime(sentAt, timeZone)} (${timeZone})\nToday's log_date: ${today}\n\nMessage:\n${message}`;
+  return [
+    `Local time: ${formatLocalTime(sentAt, timeZone)} (${timeZone})`,
+    `Meal for the local time: ${mealTypeAt(sentAt, timeZone)}`,
+    `Today's log_date: ${today}`,
+    "",
+    `Message:\n${message}`,
+  ].join("\n");
 }
 
 function parseLogFoodEntries(input: unknown, today: string): FoodEntry[] {

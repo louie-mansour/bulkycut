@@ -11,7 +11,7 @@ const tool = {
 const request = { system: "You log food.", userMessage: "hello", tools: [tool] };
 
 describe("anthropicLlmClient", () => {
-  it("posts the model, effort, prompt, message and tools to the Messages API", async () => {
+  it("posts the model, effort, prompt, message and tools, allowing one tool call, to the Messages API", async () => {
     const anthropic = fakeAnthropic(messageResponse());
 
     await createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
@@ -33,7 +33,16 @@ describe("anthropicLlmClient", () => {
           input_schema: { type: "object", properties: { entries: { type: "array" } } },
         },
       ],
+      tool_choice: { type: "auto", disable_parallel_tool_use: true },
     });
+  });
+
+  it("sends no tool_choice when there are no tools", async () => {
+    const anthropic = fakeAnthropic(messageResponse());
+
+    await createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete({ ...request, tools: [] });
+
+    expect(await anthropic.requests[0]!.json()).not.toHaveProperty("tool_choice");
   });
 
   it("returns the reply's text without surrounding whitespace, skipping thinking blocks", async () => {

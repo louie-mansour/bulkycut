@@ -108,9 +108,9 @@ As the owner, I want to type what I ate and have it logged with its macros, so t
 
 ### M1.3 Log several foods and meals in one message
 As the owner, I want to describe a whole meal or several meals in one message, so that I don't send one message per item.
-- [ ] Every food item is extracted with quantity, unit, meal type and date
-- [ ] Meal type comes from what I say, or from the time of day if I don't say
-- [ ] All items are logged in **one** `log_food_entries` call
+- [x] Every food item is extracted with quantity, unit, meal type and date
+- [x] Meal type comes from what I say, or from the time of day if I don't say
+- [x] All items are logged in **one** `log_food_entries` call
 
 *PRD: U2, FR-6, FR-7*
 

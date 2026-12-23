@@ -60,6 +60,9 @@ export function createAnthropicLlmClient(
           description: tool.description,
           input_schema: tool.inputSchema,
         })),
+        // One tool call per response, so every food in a message arrives in a single log_food_entries call (PRD FR-7).
+        // The API rejects tool_choice when no tools are sent.
+        ...(tools.length > 0 && { tool_choice: { type: "auto", disable_parallel_tool_use: true } }),
       });
       logger.info(
         {
