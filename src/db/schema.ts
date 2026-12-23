@@ -11,7 +11,7 @@ export const users = pgTable("users", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// input_type and transcript are added by M2.1's migration, reply_text by M1.7's.
+// input_type and transcript are added by M2.1's migration, reply_text by M1.6's.
 export const incomingMessages = pgTable(
   "incoming_messages",
   {
@@ -35,7 +35,7 @@ export const mealType = pgEnum("meal_type", MEAL_TYPES);
 
 export const gramsSource = pgEnum("grams_source", GRAMS_SOURCES);
 
-// description and source are added by the milestones that first fill them, deleted_at by M1.6's
+// description and source are added by the milestones that first fill them, deleted_at by M1.7's
 // and updated_at by the corrections milestone's migration.
 export const foodEntries = pgTable(
   "food_entries",

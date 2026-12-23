@@ -130,21 +130,21 @@ As the owner, I want to say *"yesterday I forgot a protein bar"*, so that my his
 
 *PRD: U10, FR-6*
 
-### M1.6 Undo a message
-As the owner, I want to say *"undo that"*, so that a wrong log is easy to remove.
-- [ ] `undo_message` soft-deletes every entry from one earlier message (by `incoming_message_id`)
-- [ ] By default it targets the most recent message that logged entries; the agent can pick an earlier one from context (*"undo breakfast"*)
-- [ ] Undone entries no longer count in totals; the reply names what was removed and the new total
-
-*PRD: U4, FR-11*
-
-### M1.7 The bot remembers the last few exchanges
+### M1.6 The bot remembers the last few exchanges
 As the owner, I want the bot to understand references to what I just said, so that *"undo that"* and *"the toast"* resolve correctly.
 - [ ] Every bot reply is stored in `incoming_messages.reply_text`
 - [ ] The agent receives: the current message, today's entries with IDs, and the last 6 exchanges from at most the past 2 hours
 - [ ] The agent never receives the full chat history
 
 *PRD: §6 principle 3*
+
+### M1.7 Undo a message
+As the owner, I want to say *"undo that"*, so that a wrong log is easy to remove.
+- [ ] `undo_message` soft-deletes every entry from one earlier message (by `incoming_message_id`)
+- [ ] By default it targets the most recent message that logged entries; the agent can pick an earlier one from context (*"undo breakfast"*)
+- [ ] Undone entries no longer count in totals; the reply names what was removed and the new total
+
+*PRD: U4, FR-11*
 
 ### M1.8 Agent calls are cheap, fast and resilient *(dev)*
 As the developer, I want each agent request to be small, cached and retried on failure, so that it stays under budget and doesn't drop messages.
@@ -500,7 +500,7 @@ As the developer, I want the evaluation set re-run after the switch, so that I k
 | U1 Voice logging | M2.1 |
 | U2 Several foods in one message | M1.3 |
 | U3 Breakdown and running totals | M1.2 (totals), M3.3 (vs. targets) |
-| U4 Undo or correct | M1.6 (undo), M3.7 (correct) |
+| U4 Undo or correct | M1.7 (undo), M3.7 (correct) |
 | U5 Log weight | M3.5, M3.6 |
 | U6 Ask questions | M3.8 |
 | U7 End-of-day summary | M4.3 |
