@@ -125,8 +125,8 @@ As the owner, I want vague but estimable descriptions logged straight away with 
 
 ### M1.5 Log food for an earlier day
 As the owner, I want to say *"yesterday I forgot a protein bar"*, so that my history stays complete.
-- [ ] Relative dates (*"yesterday"*, *"last night"*) set `log_date` and override the 3:00 am rule
-- [ ] The reply makes clear which day the entry went to
+- [x] Relative dates (*"yesterday"*, *"last night"*) set `log_date` and override the 3:00 am rule
+- [x] The reply makes clear which day the entry went to
 
 *PRD: U10, FR-6*
 

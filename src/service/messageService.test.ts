@@ -44,17 +44,34 @@ describe("messageService", () => {
       expect(messages.foodEntryCreateCalls).toEqual([]);
     });
 
-    it("sends the text to Claude with the local time, its meal, today's log_date and the log_food_entries tool", async () => {
+    it("sends the text to Claude with the local time, its meal, today's and yesterday's log_date and the log_food_entries tool", async () => {
       const messages = messageService();
       await messages.service.handleIncomingMessage(
         incoming({ sentAt: new Date("2026-12-21T08:14:00Z"), input: text("two eggs") }),
       );
       const [request] = messages.completeCalls;
       expect(request!.userMessage).toBe(
-        "Local time: Mon, 21 Dec 2026, 08:14 (UTC)\nMeal for the local time: breakfast\nToday's log_date: 2026-12-21\n\nMessage:\ntwo eggs",
+        [
+          "Local time: Mon, 21 Dec 2026, 08:14 (UTC)",
+          "Meal for the local time: breakfast",
+          "Today's log_date: 2026-12-21 (Mon)",
+          "Yesterday's log_date: 2026-12-20 (Sun)",
+          "",
+          "Message:",
+          "two eggs",
+        ].join("\n"),
       );
       expect(request!.system).toContain("log_food_entries");
       expect(request!.tools.map((tool) => tool.name)).toEqual(["log_food_entries"]);
+    });
+
+    it("counts yesterday back from today's log_date, not the clock date, just after midnight", async () => {
+      const messages = messageService({ defaultTimeZone: "America/Toronto" });
+      // 01:00 in Toronto on 22 Dec is still the 21 Dec log_date, so yesterday is 20 Dec.
+      await messages.service.handleIncomingMessage(incoming({ sentAt: new Date("2026-12-22T06:00:00Z") }));
+      expect(messages.completeCalls[0]!.userMessage).toContain(
+        "Today's log_date: 2026-12-21 (Mon)\nYesterday's log_date: 2026-12-20 (Sun)\n",
+      );
     });
 
     it("gives Claude the meal for the local time in the default timezone", async () => {

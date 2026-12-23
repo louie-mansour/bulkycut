@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { LlmClient, LlmTool } from "../client/anthropic/anthropicLlmClient.js";
 import type { FoodEntry } from "../model/foodEntry.js";
+import { previousDate } from "../model/logDate.js";
 import { MEAL_TYPES, mealTypeAt } from "../model/mealType.js";
 
 export type AgentRequest = {
@@ -48,7 +49,9 @@ When the user tells you what they ate, call log_food_entries once, with every fo
 - food_name is natural, short and in sentence case: "Whole-wheat toast", "Cottage cheese 2%".
 - unit reads right with its quantity: "slices", not "slice". For a weight in grams, use unit "g".
 - meal_type comes from what the user says about that item ("for lunch", "this morning", "last night"). If they don't say, use the meal for the local time.
-- log_date is today's log_date unless the user names another day ("yesterday").
+- log_date is today's log_date unless the user names another day for that item. A named day always wins over the local time.
+  - "yesterday" and "last night" are yesterday's log_date, even just after midnight; "last night" is dinner unless they say otherwise.
+  - Count other days back from today's log_date and its weekday: "on Saturday" is the most recent Saturday before today's log_date.
 - Whenever you guessed something that changes the numbers (the variety, the portion, cooked or raw), say so in assumption, all in one short sentence: "Assumed whole-wheat bread.", "Assumed a medium bowl of pasta with tomato sauce.", "Assumed cooked weight and lean beef." Don't repeat the grams: the reply shows them. Leave it out when nothing was guessed.
 
 Code replies with each item, its macros, today's totals and the assumptions, so don't repeat them. Add text only when it helps, in one short line.
@@ -86,11 +89,15 @@ const LOG_FOOD_ENTRIES_TOOL: LlmTool = {
   inputSchema: toolInputSchema(logFoodEntriesInput),
 };
 
+// Yesterday is given rather than left to Claude, because just after midnight the clock date is a day ahead of today's
+// log_date, and "yesterday" means the day before the log_date.
 function userMessageFor({ message, sentAt, timeZone, today }: AgentRequest): string {
+  const yesterday = previousDate(today);
   return [
     `Local time: ${formatLocalTime(sentAt, timeZone)} (${timeZone})`,
     `Meal for the local time: ${mealTypeAt(sentAt, timeZone)}`,
-    `Today's log_date: ${today}`,
+    `Today's log_date: ${today} (${formatWeekday(today)})`,
+    `Yesterday's log_date: ${yesterday} (${formatWeekday(yesterday)})`,
     "",
     `Message:\n${message}`,
   ].join("\n");
@@ -134,4 +141,8 @@ function formatLocalTime(instant: Date, timeZone: string): string {
     minute: "2-digit",
     hourCycle: "h23",
   }).format(instant);
+}
+
+function formatWeekday(date: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short" }).format(new Date(`${date}T00:00:00Z`));
 }
