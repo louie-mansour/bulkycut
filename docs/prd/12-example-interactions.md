@@ -1,8 +1,8 @@
 # 12. Example interactions
 
-## 12.1 Food-log and undo replies (settled in the M1 design review, 2026-12-21)
+## 12.1 Food-log replies (settled in the M1 design review, 2026-12-21; undo dropped 2026-12-23)
 
-**How a reply is built: one AI call.** The agent's single response holds its tool call (`log_food_entries` or `undo_message`) and, optionally, a short text. Code runs the tool, renders the reply from the rows it just saved, adds the agent's text, and sends it. The tool result is not sent back to Claude for a second turn. A response that calls only these tools ends the agent loop. Tools whose result the agent must read (`get_summary`, M3) still take a second turn.
+**How a reply is built: one AI call.** The agent's single response holds its tool call (`log_food_entries`) and, optionally, a short text. Code runs the tool, renders the reply from the rows it just saved, adds the agent's text, and sends it. The tool result is not sent back to Claude for a second turn. A response that calls only this tool ends the agent loop. Tools whose result the agent must read (`get_summary`, M3) still take a second turn.
 
 **Rules**
 - **Parse mode:** Telegram HTML (`<b>`, `<i>`). Food names and agent text are HTML-escaped.
@@ -54,18 +54,6 @@ Assumed a regular 5% lager.
 > *"I had some of that"*
 ```
 How much did you have? A rough guess like "half a cup" is fine.
-```
-
-**Undo**
-- The header names what was removed. If every removed entry was in one meal group: `↩️ Removed <meal>: <food names>`, with the day before the meal when it isn't today (`↩️ Removed yesterday's snack: protein bar`). Otherwise: `↩️ Removed <n> items: <food name> (<meal>), …`.
-- It's followed by the totals line for each day affected, so an undo that reached further back than intended is visible.
-- With nothing to undo: `Nothing to undo: no food logged yet.`
-
-> *"Scratch that"*
-```
-↩️ Removed breakfast: whole-wheat toast, cottage cheese 2%
-
-Today: 0 kcal · P 0 · C 0 · F 0
 ```
 
 **Failure** (Claude still failing after the retries in NFR-2; the transaction rolled back)

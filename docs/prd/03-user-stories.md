@@ -5,7 +5,7 @@
 | U1 | send a voice note describing what I ate | I can log while eating without typing |
 | U2 | log several foods and meals in one message (*"breakfast was X, and for a snack I had Y"*) | I don't have to send one message per item |
 | U3 | get an immediate reply with the breakdown and today's running totals | I know what I've used and what's left |
-| U4 | undo or correct an entry (*"actually it was 3 slices"*, *"delete the shrimp"*) | mistakes are easy to fix |
+| U4 | correct or remove an entry (*"actually it was 3 slices"*, *"delete the shrimp"*) | mistakes are easy to fix |
 | U5 | log my weight each morning by voice (*"182.4 this morning"*) | the app can track my trend |
 | U6 | ask *"how much protein do I have left?"* or *"what did I eat yesterday?"* | I can plan the rest of the day |
 | U7 | get an end-of-day summary each evening | I can see how the day went without asking |

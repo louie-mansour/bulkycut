@@ -21,7 +21,7 @@ incoming_messages              -- one row per Telegram message processed
                                -- text and reply feed the agent's 6-exchange / 2-hour context
 
 food_entries
-  id · user_id · incoming_message_id (fk; used by undo_message) · log_date (local date)
+  id · user_id · incoming_message_id (fk; the message that logged it) · log_date (local date)
   eaten_at (timestamptz) · meal_type · description (as spoken)
   food_name (as the AI named it) · quantity · unit · grams
   grams_source (stated|llm_estimate)

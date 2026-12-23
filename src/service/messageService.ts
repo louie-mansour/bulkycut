@@ -191,7 +191,8 @@ export function createMessageService({
   }
 }
 
-// Short enough that "remove that" can't reach back to yesterday (PRD §6 principle 3).
+// Kept short on purpose: more history lets vague references ("same again") resolve to older meals,
+// and makes every request bigger (PRD §6 principle 3).
 const RECENT_EXCHANGES_LIMIT = 6;
 const RECENT_EXCHANGES_WINDOW_MS = 2 * 60 * 60 * 1000;
 

@@ -22,7 +22,7 @@ One file per section. File names keep the section numbers, so a reference like �
 | 9 | [Technology choices](09-technology.md) | Stack, AI model and pricing, STT, nutrition data, hosting, cost |
 | 10 | [Non-functional requirements](10-non-functional-requirements.md) | NFR-1–NFR-6: latency, reliability, security, privacy, observability |
 | 11 | [Testing and quality](11-testing.md) | Unit tests, evaluation set, integration and smoke tests |
-| 12 | [Example interactions](12-example-interactions.md) | Reply format for food logs and undo, later-milestone examples |
+| 12 | [Example interactions](12-example-interactions.md) | Reply format for food logs, later-milestone examples |
 | 13 | [Milestones](13-milestones.md) | M0–M7 summary (stories in [../milestones.md](../milestones.md)) |
 | 14 | [Future](14-future.md) | Post-v1 ideas |
 | 15 | [Resolved questions and deferred decisions](15-decisions.md) | Design-review outcomes, what each milestone's review must settle |

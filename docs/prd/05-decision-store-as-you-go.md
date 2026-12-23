@@ -6,7 +6,7 @@ You asked whether to store data at the end of the day. **Recommendation: save ev
 |---|---|---|
 | Server restart or Railway redeploy mid-day | **The day's data is lost** (it was held in memory) | Nothing lost |
 | Running totals and *"what's left today?"* | Needs a separate in-memory store anyway | One simple SQL query |
-| Undo or correct an earlier entry | Harder; nothing has been saved yet | Update or soft-delete a row |
+| Correct or remove an earlier entry | Harder; nothing has been saved yet | Update or soft-delete a row |
 | Late-night snacks and timezone edge cases | Need to decide when the batch closes | Each entry has its own timestamp and `log_date` |
 | Auditing a past estimate | Lost once rolled into totals | Every item is kept with its per-100 g values and assumptions |
 

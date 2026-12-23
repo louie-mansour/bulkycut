@@ -76,7 +76,7 @@ As the developer, I want a text message to get a one-line reply from Claude, so 
 
 ## M1 — Text food logging
 
-**Goal:** I can log meals by text, see the breakdown and today's totals, and undo a message. Targets don't exist yet (they arrive in M3), so totals are shown without "/ target".
+**Goal:** I can log meals by text, and see the breakdown and today's totals. Targets don't exist yet (they arrive in M3), so totals are shown without "/ target".
 
 ### M1.0 Design review: reply wording *(dev)*
 - [x] Settle the reply format for food logs and undo (§12 examples as the starting point): code renders it from the saved rows, in one Claude call (PRD §12.1, §15 items 14–15)
@@ -131,22 +131,14 @@ As the owner, I want to say *"yesterday I forgot a protein bar"*, so that my his
 *PRD: U10, FR-6*
 
 ### M1.6 The bot remembers the last few exchanges
-As the owner, I want the bot to understand references to what I just said, so that *"undo that"* and *"the toast"* resolve correctly.
+As the owner, I want the bot to understand references to what I just said, so that *"the toast"* and *"same again"* resolve correctly.
 - [x] Every bot reply is stored in `incoming_messages.reply`, as data rather than Telegram HTML, and the message it answers in `incoming_messages.text`
 - [x] The agent receives: the current message, today's entries with IDs, and the last 6 exchanges from at most the past 2 hours
 - [x] The agent never receives the full chat history
 
 *PRD: §6 principle 3*
 
-### M1.7 Undo a message
-As the owner, I want to say *"undo that"*, so that a wrong log is easy to remove.
-- [ ] `undo_message` soft-deletes every entry from one earlier message (by `incoming_message_id`)
-- [ ] By default it targets the most recent message that logged entries; the agent can pick an earlier one from context (*"undo breakfast"*)
-- [ ] Undone entries no longer count in totals; the reply names what was removed and the new total
-
-*PRD: U4, FR-11*
-
-### M1.8 Agent calls are cheap, fast and resilient *(dev)*
+### M1.7 Agent calls are cheap, fast and resilient *(dev)*
 As the developer, I want each agent request to be small, cached and retried on failure, so that it stays under budget and doesn't drop messages.
 - [ ] System prompt and tool definitions are marked cacheable
 - [ ] Logging runs at `low` effort; model and effort per task come from env vars
@@ -156,7 +148,7 @@ As the developer, I want each agent request to be small, cached and retried on f
 
 *PRD: §9.2, NFR-1, NFR-2*
 
-### M1.9 First 20 evaluation cases *(dev)*
+### M1.8 First 20 evaluation cases *(dev)*
 As the developer, I want `npm run eval` to score the agent on known messages, so that I can change prompts or models without guessing, and know how far the model's nutrition values drift from USDA.
 - [ ] 20 cases with expected items, grams and macros, calculated from USDA data looked up by hand
 - [ ] Reports: items found (target ≥95% of messages), calories within ±15%, malformed tool calls (target 0)
@@ -280,8 +272,10 @@ As the owner, I want each weigh-in reply to show the trend, so that I don't over
 As the owner, I want to say *"make that 3 slices"* or *"remove the shrimp"*, so that small mistakes are easy to fix.
 - [ ] `edit_entry` updates the row in place (macros recalculated by code)
 - [ ] `delete_entry` soft-deletes one row
-- [ ] Undoing a message later removes its entries in their corrected state
-- [ ] Corrections can't be undone; a bad correction is fixed with another correction
+- [ ] Today's entries are targeted by ID; an entry on another day by its date and a description (meal, food name), which code matches to one row (*"remove the shrimp from yesterday"*, or a correction just after a backfill)
+- [ ] If no row or more than one matches, the reply asks which one instead of guessing
+- [ ] One message can remove several entries (*"remove all of that"* after a misheard voice note)
+- [ ] Corrections can't be reversed; a bad correction is fixed with another correction
 
 *PRD: U4, FR-11*
 
@@ -416,7 +410,7 @@ As the owner, I want to keep using the bot during deploys, so that I never lose 
 
 ### M5.6 A week of real use
 As the owner, I want to use the production bot for a week, so that I know it's ready to rely on.
-- [ ] Manual smoke test passes: voice note → reply → *"undo that"* → *"what have I eaten today?"*
+- [ ] Manual smoke test passes: voice note → reply → *"make that 2"* → *"what have I eaten today?"*
 - [ ] Latency meets NFR-1 on real messages
 - [ ] Monthly cost projects under $10
 
@@ -512,7 +506,7 @@ As the developer, I want the evaluation set re-run after the switch, so that I k
 | U1 Voice logging | M2.1 |
 | U2 Several foods in one message | M1.3 |
 | U3 Breakdown and running totals | M1.2 (totals), M3.4 (vs. targets) |
-| U4 Undo or correct | M1.7 (undo), M3.8 (correct) |
+| U4 Correct or remove | M3.8 |
 | U5 Log weight | M3.6, M3.7 |
 | U6 Ask questions | M3.9 |
 | U7 End-of-day summary | M4.3 |
@@ -525,4 +519,4 @@ As the developer, I want the evaluation set re-run after the switch, so that I k
 
 1. **Totals before targets exist.** FR-10 says replies show totals against targets, but `targets` arrives in M3. M1 shows totals alone (M1.2); M3.4 adds the targets.
 2. **Timezone before onboarding.** The 3:00 am day boundary needs a timezone, but onboarding is in M3. M1 uses `DEFAULT_TIMEZONE` (default `UTC`, M1.0); M3.3 switches to the profile value.
-3. **Undo vs. corrections.** The PRD puts undo in M1 and corrections in M3. Until M3, a wrong entry is fixed by undoing the message and logging it again.
+3. **No fixes before M3.** There is no undo, and corrections arrive in M3.8, so until then a wrong entry stays in the log.

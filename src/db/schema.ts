@@ -38,8 +38,8 @@ export const mealType = pgEnum("meal_type", MEAL_TYPES);
 
 export const gramsSource = pgEnum("grams_source", GRAMS_SOURCES);
 
-// description and source are added by the milestones that first fill them, deleted_at by M1.7's
-// and updated_at by the corrections milestone's migration.
+// description and source are added by the milestones that first fill them, and deleted_at and
+// updated_at by the corrections milestone's migration.
 export const foodEntries = pgTable(
   "food_entries",
   {

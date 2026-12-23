@@ -7,5 +7,5 @@
 
   Run it before switching models or changing prompts.
 - **Integration tests:** tool handlers against a test Postgres database (Docker).
-- **Manual smoke test:** voice note → reply → *"undo that"* → *"what have I eaten today?"*.
+- **Manual smoke test:** voice note → reply → *"make that 2"* → *"what have I eaten today?"*.
 
