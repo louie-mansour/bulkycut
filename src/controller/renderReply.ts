@@ -9,6 +9,8 @@ export function renderReply(reply: Reply): string {
       return withTranscript(reply.transcript, renderFoodLogReply(reply));
     case "agentText":
       return withTranscript(reply.transcript, escapeHtml(reply.text));
+    case "agentFailed":
+      return withTranscript(reply.transcript, "⚠️ I couldn't process that, and nothing was logged. Please send it again.");
     case "voiceNoteTooLong":
       return `That voice note is ${reply.durationSeconds} s long. Please keep voice notes under ${reply.maxVoiceNoteSeconds} s.`;
     case "emptyVoiceNote":

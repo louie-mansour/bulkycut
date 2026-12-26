@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AgentError } from "./agent.js";
 import { createMessageService, type IncomingMessage, type UserInput, type VoiceNote } from "./messageService.js";
-import type { LlmClient, LlmRequest, LlmResponse } from "../client/anthropic/anthropicLlmClient.js";
+import { LlmError, type LlmClient, type LlmRequest, type LlmResponse } from "../client/anthropic/anthropicLlmClient.js";
 import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
 import { createLogger } from "../logger/logger.js";
 import type {
@@ -302,17 +301,37 @@ describe("messageService", () => {
       });
     });
 
-    it("throws, saving nothing, when the tool input is invalid", async () => {
+    it("replies that it failed, saving nothing, when the tool input is invalid", async () => {
       const messages = messageService({ llmResponse: logFoodEntries(toast({ grams: -5 })) });
-      await expect(messages.service.handleIncomingMessage(incoming())).rejects.toThrow(AgentError);
+      expect(await messages.service.handleIncomingMessage(incoming())).toEqual({ type: "agentFailed" });
       expect(messages.foodEntryCreateCalls).toEqual([]);
     });
 
-    it("throws when Claude calls an unknown tool", async () => {
+    it("replies that it failed, saving nothing, when Claude still fails after retries", async () => {
+      const messages = messageService({ llmError: new LlmError("Claude request failed: 529 overloaded") });
+      expect(await messages.service.handleIncomingMessage(incoming())).toEqual({ type: "agentFailed" });
+      expect(messages.createCalls).toEqual([]);
+      expect(messages.foodEntryCreateCalls).toEqual([]);
+    });
+
+    it("shows the transcript when Claude fails on a voice note, so the owner sees what was heard", async () => {
+      const messages = messageService({ transcript: "two eggs", llmError: new LlmError("Claude request failed") });
+      expect(await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }))).toEqual({
+        type: "agentFailed",
+        transcript: "two eggs",
+      });
+    });
+
+    it("rethrows an error that isn't Claude's, so the bot's error handler sees it", async () => {
+      const messages = messageService({ llmError: new Error("bug") });
+      await expect(messages.service.handleIncomingMessage(incoming())).rejects.toThrow("bug");
+    });
+
+    it("replies that it failed when Claude calls an unknown tool", async () => {
       const messages = messageService({
         llmResponse: { text: "", toolCalls: [{ name: "delete_everything", input: {} }] },
       });
-      await expect(messages.service.handleIncomingMessage(incoming())).rejects.toThrow(/unknown tool/);
+      expect(await messages.service.handleIncomingMessage(incoming())).toEqual({ type: "agentFailed" });
     });
 
     it("saves the message and its entries inside one transaction", async () => {
@@ -412,6 +431,7 @@ function messageService({
   transcript = "hello",
   llmResponse = { text: "Hi!", toolCalls: [] } as LlmResponse,
   llmText,
+  llmError,
   maxVoiceNoteSeconds = 120,
   defaultTimeZone = "UTC",
 }: {
@@ -421,6 +441,7 @@ function messageService({
   transcript?: string;
   llmResponse?: LlmResponse;
   llmText?: string;
+  llmError?: Error;
   maxVoiceNoteSeconds?: number;
   defaultTimeZone?: string;
 } = {}) {
@@ -512,6 +533,7 @@ function messageService({
     async complete(request) {
       recordExternalCall();
       completeCalls.push(request);
+      if (llmError) throw llmError;
       return llmText === undefined ? llmResponse : { ...llmResponse, text: llmText };
     },
   };

@@ -22,15 +22,30 @@ export function createTelegramController(messages: MessageService, files: Telegr
 }
 
 async function handleMessage(ctx: Filter<Context, "message">, messages: MessageService, input: UserInput) {
-  const response = await messages.handleIncomingMessage({
-    telegramUserId: ctx.from.id,
-    telegramUpdateId: ctx.update.update_id,
-    telegramMessageId: ctx.message.message_id,
-    sentAt: new Date(ctx.message.date * 1000),
-    input,
-  });
+  const stopTyping = showTyping(ctx);
+  let response;
+  try {
+    response = await messages.handleIncomingMessage({
+      telegramUserId: ctx.from.id,
+      telegramUpdateId: ctx.update.update_id,
+      telegramMessageId: ctx.message.message_id,
+      sentAt: new Date(ctx.message.date * 1000),
+      input,
+    });
+  } finally {
+    stopTyping();
+  }
   // No response means Telegram resent a message that was already received, so it gets no second reply.
   if (response !== undefined) await ctx.reply(renderReply(response), { parse_mode: "HTML" });
+}
+
+// Telegram shows a chat action for at most 5 s, so it's resent until the reply is ready (PRD NFR-1).
+function showTyping(ctx: Context): () => void {
+  // The indicator is cosmetic, so failing to send it must not fail the message.
+  const sendTyping = () => void ctx.replyWithChatAction("typing").catch(() => {});
+  sendTyping();
+  const interval = setInterval(sendTyping, TYPING_RESEND_MS);
+  return () => clearInterval(interval);
 }
 
 async function downloadVoiceNote(ctx: Context, files: TelegramFileClient): Promise<Audio> {
@@ -40,5 +55,7 @@ async function downloadVoiceNote(ctx: Context, files: TelegramFileClient): Promi
   // already Ogg/Opus, so renaming is all the conversion needed.
   return { data: await files.download(file.file_path), fileName: "voice-note.ogg" };
 }
+
+const TYPING_RESEND_MS = 4_500;
 
 const UNSUPPORTED_MESSAGE_REPLY = "I can only read text messages and voice notes.";

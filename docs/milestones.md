@@ -140,11 +140,11 @@ As the owner, I want the bot to understand references to what I just said, so th
 
 ### M1.7 Agent calls are cheap, fast and resilient *(dev)*
 As the developer, I want each agent request to be small, cached and retried on failure, so that it stays under budget and doesn't drop messages.
-- [ ] System prompt and tool definitions are marked cacheable
-- [ ] Logging runs at `low` effort; model and effort per task come from env vars
-- [ ] Tool inputs use strict tool use (schema-guaranteed) and are validated with Zod
-- [ ] Claude calls retry up to 2 times with exponential backoff, then send a clear error message
-- [ ] A "typing…" indicator is sent as soon as a message arrives
+- [x] System prompt and tool definitions are marked cacheable
+- [x] Logging runs at `low` effort; model and effort per task come from env vars
+- [x] Tool inputs use strict tool use (schema-guaranteed) and are validated with Zod
+- [x] Claude calls retry up to 2 times with exponential backoff, then send a clear error message
+- [x] A "typing…" indicator is sent as soon as a message arrives
 
 *PRD: §9.2, NFR-1, NFR-2*
 

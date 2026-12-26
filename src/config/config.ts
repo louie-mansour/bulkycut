@@ -10,10 +10,12 @@ export type Config = {
   maxVoiceNoteSeconds: number;
   anthropicApiKey: string;
   llmModel: string;
-  llmEffort: z.infer<typeof envSchema>["LLM_EFFORT"];
+  llmEffort: LlmEffort;
   defaultTimeZone: string;
   logLevel: z.infer<typeof envSchema>["LOG_LEVEL"];
 };
+
+export type LlmEffort = z.infer<typeof envSchema>["LLM_EFFORT"];
 
 export function parseConfig(env: Record<string, string | undefined>): Config {
   const result = envSchema.safeParse(env);

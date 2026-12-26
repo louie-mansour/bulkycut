@@ -91,8 +91,14 @@ export function testBot({
     { botInfo },
   );
 
+  // Chat actions are kept apart, so tests about replies don't depend on the typing indicator's timing.
   const calls: { method: string; payload: unknown }[] = [];
+  const chatActions: unknown[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
+    if (method === "sendChatAction") {
+      chatActions.push(payload);
+      return { ok: true, result: true } as never;
+    }
     calls.push({ method, payload });
     if (method === "getFile") {
       const { file_id } = payload as { file_id: string };
@@ -104,6 +110,7 @@ export function testBot({
   return {
     bot,
     calls,
+    chatActions,
     findOrCreateCalls,
     transcribed,
     completed,

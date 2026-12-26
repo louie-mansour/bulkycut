@@ -41,6 +41,22 @@ describe("renderReply", () => {
     expect(reply.startsWith('🎤 "a cup of rice"\n\n<b>🍽️ Dinner</b>\n')).toBe(true);
   });
 
+  it("says nothing was logged when the agent failed", () => {
+    expect(renderReply({ type: "agentFailed" })).toBe(
+      "⚠️ I couldn't process that, and nothing was logged. Please send it again.",
+    );
+  });
+
+  it("puts the transcript before the agent-failure message", () => {
+    expect(renderReply({ type: "agentFailed", transcript: "two eggs" })).toBe(
+      renderReply({
+        type: "agentText",
+        transcript: "two eggs",
+        text: "⚠️ I couldn't process that, and nothing was logged. Please send it again.",
+      }),
+    );
+  });
+
   it("asks for a shorter voice note", () => {
     expect(renderReply({ type: "voiceNoteTooLong", durationSeconds: 61, maxVoiceNoteSeconds: 60 })).toBe(
       "That voice note is 61 s long. Please keep voice notes under 60 s.",

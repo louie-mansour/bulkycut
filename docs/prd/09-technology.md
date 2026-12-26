@@ -44,7 +44,7 @@ You asked me to choose and to weigh cost. I recommend **Claude Haiku 5.5** (`cla
 
 **The trade-off:** two vendors (Anthropic for the AI, plus an STT provider) instead of one. That's acceptable, because STT sits behind an interface anyway.
 
-**Fallback plan:** if the evaluation set (§11) shows Haiku misjudging nutrition values or portions, first raise the effort (`LLM_EFFORT_LOGGING=medium`), then switch model (`LLM_MODEL_LOGGING=claude-sonnet-5-5`). Both are environment-variable changes, not code. The cost is still well within budget. If neither passes, move the USDA lookup (M7) forward.
+**Fallback plan:** if the evaluation set (§11) shows Haiku misjudging nutrition values or portions, first raise the effort (`LLM_EFFORT=medium`), then switch model (`LLM_MODEL=claude-sonnet-5-5`). Both are environment-variable changes, not code. The cost is still well within budget. If neither passes, move the USDA lookup (M7) forward.
 
 **Prompt caching:** mark the system prompt and tool definitions as cacheable. These are identical on every request, so cache hits make that part almost free. Haiku 5.5's minimum cacheable prompt is 512 tokens, which the system prompt plus tool definitions easily exceed. (Pricing verified against the Haiku 5.5 docs on 2026-12-19.)
 

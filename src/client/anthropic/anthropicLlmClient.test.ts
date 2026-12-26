@@ -6,12 +6,16 @@ const config = { apiKey: "sk-ant-test", model: "claude-haiku-5-5", effort: "low"
 const tool = {
   name: "log_food_entries",
   description: "Log foods.",
-  inputSchema: { type: "object" as const, properties: { entries: { type: "array" } } },
+  inputSchema: {
+    type: "object" as const,
+    properties: { entries: { type: "array", items: { type: "integer", minimum: 1 } } },
+    required: ["entries"],
+  },
 };
 const request = { system: "You log food.", userMessage: "hello", tools: [tool] };
 
 describe("anthropicLlmClient", () => {
-  it("posts the model, effort, prompt, message and tools, allowing one tool call, to the Messages API", async () => {
+  it("posts the model, effort, cached prompt, message and strict tools, allowing one tool call, to the Messages API", async () => {
     const anthropic = fakeAnthropic(messageResponse());
 
     await createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
@@ -24,13 +28,19 @@ describe("anthropicLlmClient", () => {
       model: "claude-haiku-5-5",
       max_tokens: 4096,
       output_config: { effort: "low" },
-      system: "You log food.",
+      system: [{ type: "text", text: "You log food.", cache_control: { type: "ephemeral", ttl: "1h" } }],
       messages: [{ role: "user", content: "hello" }],
       tools: [
         {
           name: "log_food_entries",
           description: "Log foods.",
-          input_schema: { type: "object", properties: { entries: { type: "array" } } },
+          input_schema: {
+            type: "object",
+            properties: { entries: { type: "array", items: { type: "integer", description: "{minimum: 1}" } } },
+            required: ["entries"],
+            additionalProperties: false,
+          },
+          strict: true,
         },
       ],
       tool_choice: { type: "auto", disable_parallel_tool_use: true },
@@ -134,9 +144,58 @@ describe("anthropicLlmClient", () => {
 
     const result = createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
 
+    await expect(result).rejects.toThrow(LlmError);
     await expect(result).rejects.toThrow(/400.*model not found/);
+    expect(anthropic.requests).toHaveLength(1);
+  });
+
+  it("retries an overloaded request twice, then throws", async () => {
+    const anthropic = fakeAnthropic(overloaded(), overloaded(), overloaded());
+
+    const result = createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
+
+    await expect(result).rejects.toThrow(LlmError);
+    expect(anthropic.requests).toHaveLength(3);
+  });
+
+  it("succeeds when a retry gets through", async () => {
+    const anthropic = fakeAnthropic(overloaded(), messageResponse());
+
+    const reply = await createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
+
+    expect(reply).toEqual({ text: "Hi!", toolCalls: [] });
+    expect(anthropic.requests).toHaveLength(2);
+  });
+
+  it("retries when Anthropic can't be reached", async () => {
+    const anthropic = fakeAnthropic(new TypeError("fetch failed"), messageResponse());
+
+    const reply = await createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
+
+    expect(reply).toEqual({ text: "Hi!", toolCalls: [] });
+  });
+
+  it.each(["end_turn", "refusal"])("ignores a tool call when Claude stopped with %s", async (stopReason) => {
+    const anthropic = fakeAnthropic(
+      messageResponse({
+        content: [{ type: "tool_use", id: "toolu_1", name: "log_food_entries", input: { entries: [] } }],
+        stop_reason: stopReason,
+      }),
+    );
+
+    const result = createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete(request);
+
+    await expect(result).rejects.toThrow(LlmError);
   });
 });
+
+// retry-after-ms keeps the SDK's backoff out of the test's run time.
+function overloaded(): Response {
+  return Response.json(
+    { type: "error", error: { type: "overloaded_error", message: "Overloaded" } },
+    { status: 529, headers: { "retry-after-ms": "1" } },
+  );
+}
 
 function messageResponse(overrides: Record<string, unknown> = {}): Response {
   return Response.json({
@@ -152,11 +211,16 @@ function messageResponse(overrides: Record<string, unknown> = {}): Response {
   });
 }
 
-function fakeAnthropic(response: Response) {
+// Answers each request with the next response in turn, repeating the last one. An Error is thrown instead.
+function fakeAnthropic(...responses: (Response | Error)[]) {
   const requests: Request[] = [];
   const fetchFn: typeof fetch = async (input, init) => {
     requests.push(new Request(input, init));
-    return response.clone();
+    const response = responses[Math.min(requests.length, responses.length) - 1]!;
+    if (response instanceof Error) throw response;
+    // Not response.clone(): the SDK cancels a failed response's body before retrying, and cancelling one branch of a
+    // cloned body waits for the other branch, which is never read.
+    return new Response(await response.clone().text(), response);
   };
   return { fetch: fetchFn, requests };
 }

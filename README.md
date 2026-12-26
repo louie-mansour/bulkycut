@@ -45,6 +45,9 @@ Messages and voice transcripts go to one agent (`src/service/agent.ts`) behind t
 - A food log takes one Claude call: the agent calls `log_food_entries` with per-100 g values, code scales them by grams, saves the entries and renders the reply (PRD §12.1).
 - `DEFAULT_TIMEZONE` (IANA name, default `UTC`) sets `log_date`, with a 3:00 am rollover, until onboarding stores your own timezone (M3).
 - `LLM_MODEL` (default `claude-haiku-5-5`) and `LLM_EFFORT` (default `low`; one of `low`, `medium`, `high`, `xhigh`, `max`) choose the model and effort. Raising effort, then changing model, is the fallback if quality falls short (PRD §9.2).
+- The system prompt and tool definitions are cached for an hour (messages are usually more than the default 5 minutes apart), and tools use strict tool use, so their input always matches the schema. Zod still checks the limits strict mode can't express, such as positive grams.
+- The SDK retries a failed call up to 2 times with exponential backoff (connection errors, timeouts, 429s, 5xx responses). If the call still fails, or Claude's reply can't be used, the bot replies "⚠️ I couldn't process that, and nothing was logged. Please send it again." (PRD NFR-2).
+- A "typing…" indicator is sent as soon as a text or voice message arrives, and refreshed until the reply is sent (PRD NFR-1).
 
 ## Scripts
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LlmError } from "../client/anthropic/anthropicLlmClient.js";
 import type { UserRepository } from "../repository/userRepository.js";
 import {
   OWNER_ID,
@@ -24,6 +25,62 @@ describe("telegram bot", () => {
         payload: { chat_id: OWNER_ID, text: "Hi! Tell me what you ate.", parse_mode: "HTML" },
       },
     ]);
+  });
+
+  it("shows the typing indicator as soon as a message arrives, before Claude is called", async () => {
+    let chatActionsWhenCalled: unknown[] = [];
+    const bot = testBot({
+      llm: {
+        async complete() {
+          chatActionsWhenCalled = [...bot.chatActions];
+          return { text: "Hi!", toolCalls: [] };
+        },
+      },
+    });
+
+    await bot.bot.handleUpdate(textMessage(OWNER_ID, "hello"));
+
+    expect(chatActionsWhenCalled).toEqual([{ chat_id: OWNER_ID, action: "typing" }]);
+  });
+
+  it("still replies when the typing indicator can't be sent", async () => {
+    const { bot, calls } = testBot({ llmResponse: { text: "Hi!", toolCalls: [] } });
+    bot.api.config.use(async (prev, method, payload, signal) => {
+      if (method === "sendChatAction") throw new Error("telegram is slow");
+      return prev(method, payload, signal);
+    });
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "hello"));
+
+    expect(calls).toEqual([
+      { method: "sendMessage", payload: { chat_id: OWNER_ID, text: "Hi!", parse_mode: "HTML" } },
+    ]);
+  });
+
+  it("tells the owner nothing was logged when Claude still fails after retries", async () => {
+    const { bot, calls, logLines } = testBot({
+      llm: {
+        async complete() {
+          throw new LlmError("Claude request failed: 529 overloaded");
+        },
+      },
+    });
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "two slices of toast"));
+
+    expect(calls).toEqual([
+      {
+        method: "sendMessage",
+        payload: {
+          chat_id: OWNER_ID,
+          text: "⚠️ I couldn't process that, and nothing was logged. Please send it again.",
+          parse_mode: "HTML",
+        },
+      },
+    ]);
+    expect(logLines()).toContainEqual(
+      expect.objectContaining({ level: 50, msg: "The agent failed, so nothing was logged", updateId: 1 }),
+    );
   });
 
   it("turns away a message that is neither text nor voice", async () => {

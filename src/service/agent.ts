@@ -94,9 +94,8 @@ const logFoodEntriesInput = z.object({
         grams: z.number().positive(),
         grams_stated: z.boolean().describe("true only when the user stated the weight in grams"),
         meal_type: z.enum(MEAL_TYPES),
-        log_date: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
+        log_date: z.iso
+          .date()
           .optional()
           .describe("YYYY-MM-DD; today's log_date unless the user names another day"),
         assumption: z.string().min(1).optional(),
@@ -188,7 +187,13 @@ function parseLogFoodEntries(input: unknown, today: string): FoodEntry[] {
 }
 
 function toolInputSchema(schema: z.ZodObject): LlmTool["inputSchema"] {
-  const { $schema: _, ...jsonSchema } = z.toJSONSchema(schema);
+  const { $schema: _, ...jsonSchema } = z.toJSONSchema(schema, {
+    // Zod adds a long leap-year regex to z.iso.date(), which strict tool use would put in the prompt; the "date"
+    // format says the same, and Zod still checks the pattern.
+    override: ({ jsonSchema }) => {
+      if (jsonSchema.format === "date") delete jsonSchema.pattern;
+    },
+  });
   return { ...jsonSchema, type: "object" };
 }
 

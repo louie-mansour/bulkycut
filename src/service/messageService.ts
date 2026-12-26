@@ -1,4 +1,4 @@
-import type { LlmClient } from "../client/anthropic/anthropicLlmClient.js";
+import { LlmError, type LlmClient } from "../client/anthropic/anthropicLlmClient.js";
 import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
 import type { Logger } from "../logger/logger.js";
 import type { FoodEntry } from "../model/foodEntry.js";
@@ -7,7 +7,14 @@ import { scaleToPortion, type Nutrition } from "../model/nutrition.js";
 import type { FoodEntryRecord, FoodEntryRepository, NewFoodEntryRecord } from "../repository/foodEntryRepository.js";
 import type { ReplyRecord } from "../repository/incomingMessageRepository.js";
 import type { Repositories, Transaction } from "../repository/transaction.js";
-import { respondToMessage, type AgentResponse, type Exchange, type ExchangeReply } from "./agent.js";
+import {
+  AgentError,
+  respondToMessage,
+  type AgentRequest,
+  type AgentResponse,
+  type Exchange,
+  type ExchangeReply,
+} from "./agent.js";
 
 export type MessageService = {
   handleIncomingMessage(message: IncomingMessage): Promise<Reply | undefined>;
@@ -16,6 +23,7 @@ export type MessageService = {
 export type Reply =
   | ({ type: "foodLogged"; transcript?: string } & FoodLog)
   | { type: "agentText"; transcript?: string; text: string }
+  | { type: "agentFailed"; transcript?: string }
   | { type: "voiceNoteTooLong"; durationSeconds: number; maxVoiceNoteSeconds: number }
   | { type: "emptyVoiceNote" };
 
@@ -111,7 +119,7 @@ export function createMessageService({
       const text = input.type === "text" ? input.text : await transcribeVoiceNote(input.voiceNote);
       // Not stored, so a redelivery is transcribed again.
       if (input.type === "voice" && text === "") return { type: "emptyVoiceNote" };
-      const agentResponse = await respondToMessage(llm, {
+      const agentResponse = await respondOrFail({
         message: text,
         sentAt: message.sentAt,
         timeZone: defaultTimeZone,
@@ -119,6 +127,9 @@ export function createMessageService({
         todayEntries: await repositories.foodEntries.findByLogDates(user.id, [today]),
         recentExchanges: await findRecentExchanges(user.id, message.sentAt),
       });
+      if (agentResponse === undefined) {
+        return input.type === "voice" ? { type: "agentFailed", transcript: text } : { type: "agentFailed" };
+      }
 
       return await transaction(async ({ incomingMessages, foodEntries }) => {
         const stored = await incomingMessages.create({
@@ -145,6 +156,16 @@ export function createMessageService({
       });
     },
   };
+
+  async function respondOrFail(request: AgentRequest): Promise<AgentResponse | undefined> {
+    try {
+      return await respondToMessage(llm, request);
+    } catch (err) {
+      if (!(err instanceof LlmError || err instanceof AgentError)) throw err;
+      logger.error({ err }, "The agent failed, so nothing was logged");
+      return undefined;
+    }
+  }
 
   async function findRecentExchanges(userId: number, sentAt: Date): Promise<Exchange[]> {
     const since = new Date(sentAt.getTime() - RECENT_EXCHANGES_WINDOW_MS);
