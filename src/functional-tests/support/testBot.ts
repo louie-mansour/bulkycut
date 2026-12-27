@@ -1,21 +1,21 @@
 import type { BotFullInfo, Update } from "grammy/types";
-import { createBot } from "../client/telegram/telegramBot.js";
-import type { TelegramFileClient } from "../client/telegram/telegramFiles.js";
-import type { LlmClient, LlmRequest, LlmResponse } from "../client/anthropic/anthropicLlmClient.js";
-import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
-import { createTelegramController } from "../controller/messageController.js";
-import { createLogger } from "../logger/logger.js";
-import type { FoodEntryRecord, FoodEntryRepository } from "../repository/foodEntryRepository.js";
-import type { Db } from "../db/client.js";
+import { createBot } from "../../client/telegram/telegramBot.js";
+import type { TelegramFileClient } from "../../client/telegram/telegramFiles.js";
+import type { LlmClient, LlmRequest, LlmResponse } from "../../client/anthropic/anthropicLlmClient.js";
+import type { Audio, Transcriber } from "../../client/groq/groqTranscriber.js";
+import { createTelegramController } from "../../controller/messageController.js";
+import { createLogger } from "../../logger/logger.js";
+import type { FoodEntryRecord, FoodEntryRepository } from "../../repository/foodEntryRepository.js";
+import type { Db } from "../../db/client.js";
 import type {
   IncomingMessageRecord,
   IncomingMessageRepository,
   NewIncomingMessageRecord,
   RepliedIncomingMessageRecord,
-} from "../repository/incomingMessageRepository.js";
-import { createRepositories, createTransaction, type Repositories } from "../repository/transaction.js";
-import type { UserRepository } from "../repository/userRepository.js";
-import { createMessageService } from "../service/messageService.js";
+} from "../../repository/incomingMessageRepository.js";
+import { createRepositories, createTransaction, type Repositories } from "../../repository/transaction.js";
+import type { UserRepository } from "../../repository/userRepository.js";
+import { createMessageService } from "../../service/messageService.js";
 
 export const OWNER_ID = 42;
 export const STRANGER_ID = 666;

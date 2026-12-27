@@ -1,6 +1,6 @@
 import { inject, test } from "vitest";
 import type { Sql } from "postgres";
-import { createDb, type Db } from "../db/client.js";
+import { createDb, type Db } from "../../db/client.js";
 
 // Each test gets `db` with every table emptied first. Emptying before rather than after leaves a failed test's rows to inspect.
 export const dbTest = test.extend<{ $test: { db: Db }; $file: { connection: ReturnType<typeof createDb> } }>({

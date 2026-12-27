@@ -14,7 +14,7 @@ export default defineConfig({
         test: {
           name: "db",
           include: ["src/**/*.db.test.ts"],
-          globalSetup: ["src/functional-tests/setupTestDatabase.ts"],
+          globalSetup: ["src/functional-tests/support/setupTestDatabase.ts"],
           // Every file empties the same tables, so two files running at once would wipe each other's rows.
           fileParallelism: false,
         },

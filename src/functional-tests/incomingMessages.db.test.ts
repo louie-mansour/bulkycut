@@ -1,7 +1,7 @@
 import { describe, expect } from "vitest";
 import type { Db } from "../db/client.js";
 import { incomingMessages, users } from "../db/schema.js";
-import { dbTest } from "./dbTest.js";
+import { dbTest } from "./support/dbTest.js";
 import {
   audioMessage,
   OWNER_ID,
@@ -10,7 +10,7 @@ import {
   testBot,
   textMessage,
   voiceMessage,
-} from "./testBot.js";
+} from "./support/testBot.js";
 
 describe("incoming_messages (Postgres)", () => {
   dbTest("stores each message with its update ID against the owner's users row", async ({ db }) => {

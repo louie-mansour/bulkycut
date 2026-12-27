@@ -12,7 +12,7 @@ import {
   textMessage,
   VOICE_FILE_PATH,
   voiceMessage,
-} from "./testBot.js";
+} from "./support/testBot.js";
 
 describe("telegram bot", () => {
   it("replies to a text message with Claude's answer", async () => {

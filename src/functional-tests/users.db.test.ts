@@ -1,7 +1,7 @@
 import { describe, expect } from "vitest";
 import { users } from "../db/schema.js";
-import { dbTest } from "./dbTest.js";
-import { OWNER_ID, STRANGER_ID, testBot, textMessage } from "./testBot.js";
+import { dbTest } from "./support/dbTest.js";
+import { OWNER_ID, STRANGER_ID, testBot, textMessage } from "./support/testBot.js";
 
 describe("users row (Postgres)", () => {
   dbTest("is created on the owner's first message", async ({ db }) => {

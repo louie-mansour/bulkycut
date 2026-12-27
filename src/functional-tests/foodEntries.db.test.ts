@@ -2,8 +2,8 @@ import { describe, expect } from "vitest";
 import type { LlmClient, LlmResponse } from "../client/anthropic/anthropicLlmClient.js";
 import type { Db } from "../db/client.js";
 import { foodEntries, incomingMessages } from "../db/schema.js";
-import { dbTest } from "./dbTest.js";
-import { OWNER_ID, testBot, textMessage } from "./testBot.js";
+import { dbTest } from "./support/dbTest.js";
+import { OWNER_ID, testBot, textMessage } from "./support/testBot.js";
 
 const SENT_AT = new Date("2026-12-21T08:14:00Z");
 
