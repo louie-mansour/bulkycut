@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { LlmClient, LlmTool } from "../client/anthropic/anthropicLlmClient.js";
+import type { Logger } from "../logger/logger.js";
 import type { FoodEntry } from "../model/foodEntry.js";
 import { previousDate } from "../model/logDate.js";
 import { MEAL_TYPES, mealTypeAt } from "../model/mealType.js";
@@ -41,9 +42,25 @@ export type AgentResponse = {
   foodEntries: FoodEntry[];
 };
 
-// Runs the agent for one message, in one Claude call. Tool results are never sent back for a second turn
-// (PRD §12.1): code renders the reply from what it saved.
-export async function respondToMessage(llm: LlmClient, request: AgentRequest): Promise<AgentResponse> {
+// Haiku occasionally breaks the tool's schema despite strict tool use (`entries` as a string, or an extra entry with
+// quantity 0). It's random rather than tied to the message, so asking again works.
+export async function respondToMessage(llm: LlmClient, request: AgentRequest, logger: Logger): Promise<AgentResponse> {
+  try {
+    return await askAgent(llm, request);
+  } catch (err) {
+    if (!(err instanceof AgentError)) throw err;
+    logger.warn({ err }, "Claude's tool call was malformed, so asking again");
+    return await askAgent(llm, request);
+  }
+}
+
+export class AgentError extends Error {
+  override name = "AgentError";
+}
+
+// One Claude call. Tool results are never sent back for a second turn (PRD §12.1): code renders the reply from what
+// it saved.
+async function askAgent(llm: LlmClient, request: AgentRequest): Promise<AgentResponse> {
   const llmResponse = await llm.complete({
     system: SYSTEM_PROMPT,
     userMessage: userMessageFor(request),
@@ -56,10 +73,6 @@ export async function respondToMessage(llm: LlmClient, request: AgentRequest): P
     foodEntries.push(...parseLogFoodEntries(toolCall.input, request));
   }
   return { text: llmResponse.text, foodEntries };
-}
-
-export class AgentError extends Error {
-  override name = "AgentError";
 }
 
 const SYSTEM_PROMPT = `You are Bulky-Cut, a Telegram bot that logs what the user eats.

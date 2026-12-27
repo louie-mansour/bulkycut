@@ -323,10 +323,26 @@ describe("messageService", () => {
       });
     });
 
-    it("replies that it failed, saving nothing, when the tool input is invalid", async () => {
+    it.each([
+      ["entries is a string", { entries: JSON.stringify([toast()]) }],
+      ["it adds a filler entry with quantity 0", { entries: [toast(), toast({ quantity: 0, grams: 0.01 })] }],
+    ])("asks Claude again, saving only the second answer, when %s", async (_, input) => {
+      const malformed = { text: "", toolCalls: [{ name: "log_food_entries", input }] };
+      const messages = messageService({ earlierLlmResponses: [malformed], llmResponse: logFoodEntries(toast()) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        type: "foodLogged",
+        logged: [{ foodName: "Whole-wheat toast", quantity: 2 }],
+      });
+      expect(messages.foodEntryCreateCalls.flat()).toHaveLength(1);
+      expect(messages.completeCalls).toHaveLength(2);
+      expect(messages.completeCalls[1]).toEqual(messages.completeCalls[0]);
+    });
+
+    it("replies that it failed, saving nothing, when the tool input is invalid twice", async () => {
       const messages = messageService({ llmResponse: logFoodEntries(toast({ grams: -5 })) });
       expect(await messages.service.handleIncomingMessage(incoming())).toEqual({ type: "agentFailed" });
       expect(messages.foodEntryCreateCalls).toEqual([]);
+      expect(messages.completeCalls).toHaveLength(2);
     });
 
     it("replies that it failed, saving nothing, when Claude still fails after retries", async () => {
@@ -334,6 +350,7 @@ describe("messageService", () => {
       expect(await messages.service.handleIncomingMessage(incoming())).toEqual({ type: "agentFailed" });
       expect(messages.createCalls).toEqual([]);
       expect(messages.foodEntryCreateCalls).toEqual([]);
+      expect(messages.completeCalls).toHaveLength(1);
     });
 
     it("shows the transcript when Claude fails on a voice note, so the owner sees what was heard", async () => {
@@ -451,6 +468,7 @@ function messageService({
   alreadyStored = false,
   storedConcurrently = false,
   transcript = "hello",
+  earlierLlmResponses = [],
   llmResponse = { text: "Hi!", toolCalls: [] } as LlmResponse,
   llmText,
   llmError,
@@ -461,6 +479,8 @@ function messageService({
   // The early check misses the message, but the insert in the transaction finds it.
   storedConcurrently?: boolean;
   transcript?: string;
+  // Returned in order before `llmResponse`, which answers every later call.
+  earlierLlmResponses?: LlmResponse[];
   llmResponse?: LlmResponse;
   llmText?: string;
   llmError?: Error;
@@ -556,6 +576,8 @@ function messageService({
       recordExternalCall();
       completeCalls.push(request);
       if (llmError) throw llmError;
+      const earlierResponse = earlierLlmResponses[completeCalls.length - 1];
+      if (earlierResponse) return earlierResponse;
       return llmText === undefined ? llmResponse : { ...llmResponse, text: llmText };
     },
   };

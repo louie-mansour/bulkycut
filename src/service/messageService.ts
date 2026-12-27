@@ -159,7 +159,7 @@ export function createMessageService({
 
   async function respondOrFail(request: AgentRequest): Promise<AgentResponse | undefined> {
     try {
-      return await respondToMessage(llm, request);
+      return await respondToMessage(llm, request, logger);
     } catch (err) {
       if (!(err instanceof LlmError || err instanceof AgentError)) throw err;
       logger.error({ err }, "The agent failed, so nothing was logged");

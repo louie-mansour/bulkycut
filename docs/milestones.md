@@ -158,7 +158,7 @@ As the developer, I want `npm run eval` to score the agent on known messages, so
 ### M1.9 Fix what the first evaluation found *(dev)*
 As the developer, I want the problems `make eval` exposed fixed, so that messages aren't lost or logged wrongly in daily use. Seen with Haiku 5.5 at `low` effort; results vary between runs, so compare several.
 - [x] Claude calls no longer fail on the 10 s timeout (`REQUEST_TIMEOUT_MS` in `anthropicLlmClient.ts`): about one of the 20 messages per run does, and nothing is logged. Cause: Haiku writing endless digits in `alcohol_per_100g`, so the per-100 g values are now strings with a digit limit
-- [ ] Malformed `log_food_entries` calls no longer lose the message. Two forms seen, despite strict tool use: `entries` sent as a string instead of an array ("a cup of 2% cottage cheese"), and an extra filler entry with quantity 0 ("two bananas")
+- [x] Malformed `log_food_entries` calls no longer lose the message: the agent asks Claude once more. Two forms seen, despite strict tool use: `entries` sent as a string instead of an array ("a cup of 2% cottage cheese"), and an extra filler entry with quantity 0 ("two bananas")
 - [ ] Every food in a message is logged: rarely (1 in 28 tries), one is left out, such as the toast in "half an avocado on a slice of white toast"
 - [ ] "a coffee yesterday and today" logs one coffee on each day; sometimes both land on today. The evaluation set checks `log_date`, with a case for this
 - [ ] The canned tuna reference is confirmed or replaced: Haiku says about 116 kcal per 100 g, the USDA entry used (173709, light, in water, drained) says 86, so the message is about 20% over

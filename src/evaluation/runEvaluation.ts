@@ -22,9 +22,10 @@ const TIME_ZONE = "UTC";
 const CONCURRENT_CALLS = 4;
 
 const config = loadConfig();
+const logger = createLogger("warn");
 const llm = createAnthropicLlmClient(
   { apiKey: config.anthropicApiKey, model: config.llmModel, effort: config.llmEffort },
-  createLogger("warn"),
+  logger,
 );
 
 console.log(`Evaluating ${config.llmModel} at ${config.llmEffort} effort on ${EVALUATION_CASES.length} messages\n`);
@@ -48,14 +49,15 @@ function loadConfig(): Config {
 
 async function evaluate(llm: LlmClient, { message, expected }: EvaluationCase): Promise<CaseResult> {
   try {
-    const { foodEntries } = await respondToMessage(llm, {
+    const request = {
       message,
       sentAt: SENT_AT,
       timeZone: TIME_ZONE,
       today: logDateOf(SENT_AT, TIME_ZONE),
       todayEntries: [],
       recentExchanges: [],
-    });
+    };
+    const { foodEntries } = await respondToMessage(llm, request, logger);
     return { type: "scored", score: scoreCase(expected, foodEntries) };
   } catch (err) {
     if (err instanceof AgentError) return { type: "malformedToolCall", message: err.message };
