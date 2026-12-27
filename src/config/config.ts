@@ -11,6 +11,7 @@ export type Config = {
   anthropicApiKey: string;
   llmModel: string;
   llmEffort: LlmEffort;
+  retryLeftOutFoods: boolean;
   defaultTimeZone: string;
   logLevel: z.infer<typeof envSchema>["LOG_LEVEL"];
 };
@@ -37,6 +38,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     anthropicApiKey: data.ANTHROPIC_API_KEY,
     llmModel: data.LLM_MODEL,
     llmEffort: data.LLM_EFFORT,
+    retryLeftOutFoods: data.RETRY_LEFT_OUT_FOODS,
     defaultTimeZone: data.DEFAULT_TIMEZONE,
     logLevel: data.LOG_LEVEL,
   };
@@ -96,6 +98,12 @@ const envSchema = z.object({
     z
       .enum(["low", "medium", "high", "xhigh", "max"], { error: "must be one of low, medium, high, xhigh, max" })
       .default("low"),
+  ),
+  RETRY_LEFT_OUT_FOODS: unsetIfEmpty(
+    z
+      .enum(["true", "false"], { error: "must be true or false" })
+      .transform((value) => value === "true")
+      .default(true),
   ),
   // Sets log_date until onboarding (M3) stores the user's own timezone.
   DEFAULT_TIMEZONE: unsetIfEmpty(

@@ -79,6 +79,7 @@ export type MessageServiceDependencies = {
   llm: LlmClient;
   maxVoiceNoteSeconds: number;
   defaultTimeZone: string;
+  retryLeftOutFoods: boolean;
 };
 
 export function createMessageService({
@@ -89,6 +90,7 @@ export function createMessageService({
   llm,
   maxVoiceNoteSeconds,
   defaultTimeZone,
+  retryLeftOutFoods,
 }: MessageServiceDependencies): MessageService {
   return {
     async handleIncomingMessage(message) {
@@ -159,7 +161,7 @@ export function createMessageService({
 
   async function respondOrFail(request: AgentRequest): Promise<AgentResponse | undefined> {
     try {
-      return await respondToMessage(llm, request, logger);
+      return await respondToMessage(llm, request, logger, { retryLeftOutFoods });
     } catch (err) {
       if (!(err instanceof LlmError || err instanceof AgentError)) throw err;
       logger.error({ err }, "The agent failed, so nothing was logged");

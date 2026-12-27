@@ -84,6 +84,7 @@ export function testBot({
     llm: recordedLlm,
       maxVoiceNoteSeconds: 120,
     defaultTimeZone: "UTC",
+    retryLeftOutFoods: true,
   });
   const bot = createBot(
     { telegramBotToken: "123456:fake-token", ownerTelegramId: OWNER_ID },

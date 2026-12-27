@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { LlmClient, LlmTool } from "../client/anthropic/anthropicLlmClient.js";
+import { LlmError, type LlmClient, type LlmTool } from "../client/anthropic/anthropicLlmClient.js";
 import type { Logger } from "../logger/logger.js";
 import type { FoodEntry } from "../model/foodEntry.js";
 import { previousDate } from "../model/logDate.js";
@@ -42,9 +42,44 @@ export type AgentResponse = {
   foodEntries: FoodEntry[];
 };
 
+export type AgentOptions = {
+  retryLeftOutFoods: boolean;
+};
+
+// About once in a few hundred messages, Haiku logs one of several foods and stops, whatever the prompt says, and claims
+// it left nothing out if asked. The check can be wrong, so the first answer stands unless the second logs more.
+export async function respondToMessage(
+  llm: LlmClient,
+  request: AgentRequest,
+  logger: Logger,
+  { retryLeftOutFoods }: AgentOptions,
+): Promise<AgentResponse> {
+  const { response, unloggedWords } = await askForValidAnswer(llm, request, logger);
+  if (!retryLeftOutFoods || unloggedWords.length === 0) return response;
+
+  logger.warn({ unloggedWords }, "Claude may have left out a food, so asking again");
+  try {
+    const { response: secondResponse } = await askAgent(llm, request);
+    return secondResponse.foodEntries.length > response.foodEntries.length ? secondResponse : response;
+  } catch (err) {
+    if (!(err instanceof AgentError || err instanceof LlmError)) throw err;
+    logger.warn({ err }, "Asking again failed, so keeping the first answer");
+    return response;
+  }
+}
+
+export class AgentError extends Error {
+  override name = "AgentError";
+}
+
+type Answer = {
+  response: AgentResponse;
+  unloggedWords: string[];
+};
+
 // Haiku occasionally breaks the tool's schema despite strict tool use (`entries` as a string, or an extra entry with
 // quantity 0). It's random rather than tied to the message, so asking again works.
-export async function respondToMessage(llm: LlmClient, request: AgentRequest, logger: Logger): Promise<AgentResponse> {
+async function askForValidAnswer(llm: LlmClient, request: AgentRequest, logger: Logger): Promise<Answer> {
   try {
     return await askAgent(llm, request);
   } catch (err) {
@@ -54,31 +89,32 @@ export async function respondToMessage(llm: LlmClient, request: AgentRequest, lo
   }
 }
 
-export class AgentError extends Error {
-  override name = "AgentError";
-}
-
 // One Claude call. Tool results are never sent back for a second turn (PRD §12.1): code renders the reply from what
 // it saved.
-async function askAgent(llm: LlmClient, request: AgentRequest): Promise<AgentResponse> {
+async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> {
   const llmResponse = await llm.complete({
     system: SYSTEM_PROMPT,
     userMessage: userMessageFor(request),
     tools: [LOG_FOOD_ENTRIES_TOOL],
   });
 
-  const foodEntries: FoodEntry[] = [];
+  const { message, today } = request;
+  const entries: LogFoodEntry[] = [];
   for (const toolCall of llmResponse.toolCalls) {
     if (toolCall.name !== LOG_FOOD_ENTRIES_TOOL.name) throw new AgentError(`Claude called an unknown tool: ${toolCall.name}`);
-    foodEntries.push(...parseLogFoodEntries(toolCall.input, request));
+    entries.push(...withoutRepeats(parseLogFoodEntries(toolCall.input), message, today));
   }
-  return { text: llmResponse.text, foodEntries };
+  return {
+    response: { text: llmResponse.text, foodEntries: entries.map((entry) => foodEntryFrom(entry, today)) },
+    unloggedWords: findUnloggedWords(entries, message),
+  };
 }
 
 const SYSTEM_PROMPT = `You are Bulky-Cut, a Telegram bot that logs what the user eats.
 
 When the user tells you what they ate, call log_food_entries once, with every food item in that one call.
 - One message can describe a whole meal or several meals ("breakfast was eggs and toast, and for a snack I had an apple"). Log each food or drink as its own entry, with its own quantity, unit, meal_type and log_date.
+- Foods eaten together are still separate entries: "peanut butter on a rice cake" is peanut butter and a rice cake.
 - Nutrition values are per 100 g, from your own knowledge. Never give per-portion values: code scales them by grams.
 - Per-100 g calories include alcohol at 7 kcal/g.
 - If the user states the weight in grams, use it as-is and set grams_stated to true. Otherwise estimate grams from the portion (1 slice of bread ≈ 32 g) and set grams_stated to false.
@@ -182,10 +218,14 @@ function botReply({ logged, text }: ExchangeReply): string {
   return lines.join("\n");
 }
 
-function parseLogFoodEntries(input: unknown, { message, today }: AgentRequest): FoodEntry[] {
+function parseLogFoodEntries(input: unknown): LogFoodEntry[] {
   const parsed = logFoodEntriesInput.safeParse(input);
   if (!parsed.success) throw new AgentError(`Claude sent invalid log_food_entries input: ${z.prettifyError(parsed.error)}`);
-  return withoutRepeats(parsed.data.entries, message, today).map((entry) => ({
+  return parsed.data.entries;
+}
+
+function foodEntryFrom(entry: LogFoodEntry, today: string): FoodEntry {
+  return {
     logDate: entry.log_date ?? today,
     mealType: entry.meal_type,
     foodName: entry.food_name,
@@ -201,7 +241,7 @@ function parseLogFoodEntries(input: unknown, { message, today }: AgentRequest): 
       fatG: entry.fat_per_100g,
       alcoholG: entry.alcohol_per_100g,
     },
-  }));
+  };
 }
 
 // Haiku sometimes lists one food twice ("a banana" as two bananas), whatever the prompt says. Entries that match are
@@ -216,6 +256,28 @@ function withoutRepeats(entries: LogFoodEntry[], message: string, today: string)
     timesKept.set(key, kept + 1);
     return true;
   });
+}
+
+// Only checked for a single entry: whenever Haiku left foods out, it had stopped after the first one it logged.
+function findUnloggedWords(entries: LogFoodEntry[], message: string): string[] {
+  if (entries.length !== 1) return [];
+  const loggedWords = new Set(wordsIn(entries[0]!.user_words));
+  return wordsIn(message).filter((word) => !loggedWords.has(word) && !FILLER_WORDS.has(word));
+}
+
+// Words that often surround a food without naming one. A missing word only costs an unneeded second call.
+const FILLER_WORDS = new Set(
+  wordsIn(`
+    a an the some my i ve and with then of on in at for from to around about it was is so just also only ok please
+    had have having ate eaten eat eating drank drink drinking got
+    breakfast lunch dinner supper snack meal
+    morning afternoon evening night noon midnight am pm today tonight yesterday last this earlier now later ago
+    monday tuesday wednesday thursday friday saturday sunday
+  `),
+);
+
+function wordsIn(text: string): string[] {
+  return text.toLowerCase().match(/\p{L}+/gu) ?? [];
 }
 
 function countOccurrences(text: string, words: string): number {

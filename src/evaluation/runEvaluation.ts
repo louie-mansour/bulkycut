@@ -57,7 +57,9 @@ async function evaluate(llm: LlmClient, { message, expected }: EvaluationCase): 
       todayEntries: [],
       recentExchanges: [],
     };
-    const { foodEntries } = await respondToMessage(llm, request, logger);
+    const { foodEntries } = await respondToMessage(llm, request, logger, {
+      retryLeftOutFoods: config.retryLeftOutFoods,
+    });
     return { type: "scored", score: scoreCase(expected, foodEntries) };
   } catch (err) {
     if (err instanceof AgentError) return { type: "malformedToolCall", message: err.message };

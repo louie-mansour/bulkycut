@@ -40,7 +40,7 @@ You asked me to choose and to weigh cost. I recommend **Claude Haiku 5.5** (`cla
 **Why Claude over OpenAI:**
 - Haiku 5.5 is priced well below comparable models.
 - Claude handles multi-step tool calls reliably (log → reply, and later search → pick a match → log).
-- Strict tool use keeps tool inputs to the JSON schema. Haiku still breaks it occasionally, so code validates each call and asks again once if it's malformed.
+- Strict tool use keeps tool inputs to the JSON schema. Haiku still breaks it occasionally, so code validates each call and asks again once if it's malformed. It also asks again once if a single logged food doesn't account for the whole message, because Haiku rarely but sometimes leaves the others out.
 
 **The trade-off:** two vendors (Anthropic for the AI, plus an STT provider) instead of one. That's acceptable, because STT sits behind an interface anyway.
 

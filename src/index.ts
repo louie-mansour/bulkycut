@@ -48,6 +48,7 @@ const messageService = createMessageService({
   ),
   maxVoiceNoteSeconds: config.maxVoiceNoteSeconds,
   defaultTimeZone: config.defaultTimeZone,
+  retryLeftOutFoods: config.retryLeftOutFoods,
 });
 const controller = createTelegramController(messageService, createTelegramFileClient(config.telegramBotToken));
 const bot = createBot(config, { logger, controller });

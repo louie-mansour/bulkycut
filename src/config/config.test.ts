@@ -22,6 +22,7 @@ describe("parseConfig", () => {
       anthropicApiKey: "sk-ant-api03-abc_123",
       llmModel: "claude-haiku-5-5",
       llmEffort: "low",
+      retryLeftOutFoods: true,
       defaultTimeZone: "UTC",
       logLevel: "info",
     });
@@ -117,6 +118,18 @@ describe("parseConfig", () => {
   it("rejects an unknown effort", () => {
     const err = errorFor({ ...validEnv, LLM_EFFORT: "minimal" });
     expect(err.message).toContain("LLM_EFFORT");
+  });
+
+  it.each([
+    ["true", true],
+    ["false", false],
+  ])("reads RETRY_LEFT_OUT_FOODS=%s as a boolean", (value, expected) => {
+    expect(parseConfig({ ...validEnv, RETRY_LEFT_OUT_FOODS: value }).retryLeftOutFoods).toBe(expected);
+  });
+
+  it("rejects a RETRY_LEFT_OUT_FOODS that isn't true or false", () => {
+    const err = errorFor({ ...validEnv, RETRY_LEFT_OUT_FOODS: "off" });
+    expect(err.message).toContain("RETRY_LEFT_OUT_FOODS");
   });
 
   it("accepts an IANA default timezone", () => {

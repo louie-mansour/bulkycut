@@ -329,7 +329,8 @@ describe("messageService", () => {
     ])("asks Claude again, saving only the second answer, when %s", async (_, input) => {
       const malformed = { text: "", toolCalls: [{ name: "log_food_entries", input }] };
       const messages = messageService({ earlierLlmResponses: [malformed], llmResponse: logFoodEntries(toast()) });
-      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+      const reply = await messages.service.handleIncomingMessage(incoming({ input: text("two slices of toast") }));
+      expect(reply).toMatchObject({
         type: "foodLogged",
         logged: [{ foodName: "Whole-wheat toast", quantity: 2 }],
       });
@@ -337,6 +338,51 @@ describe("messageService", () => {
       expect(messages.completeCalls).toHaveLength(2);
       expect(messages.completeCalls[1]).toEqual(messages.completeCalls[0]);
     });
+
+    describe("when Claude logs one food and the message has other words", () => {
+      const message = incoming({ input: text("two slices of toast with 200 g of cottage cheese") });
+
+      it("asks again and saves only the second answer when it has more foods", async () => {
+        const messages = messageService({
+          earlierLlmResponses: [logFoodEntries(toast())],
+          llmResponse: logFoodEntries(toast(), cottageCheese()),
+        });
+        expect(await messages.service.handleIncomingMessage(message)).toMatchObject({
+          type: "foodLogged",
+          logged: [{ foodName: "Whole-wheat toast" }, { foodName: "Cottage cheese 2%" }],
+        });
+        expect(messages.foodEntryCreateCalls.flat()).toHaveLength(2);
+        expect(messages.completeCalls).toHaveLength(2);
+      });
+
+      it.each([
+        ["logs no more foods", logFoodEntries(toast({ food_name: "Bread" }))],
+        ["is malformed", logFoodEntries(toast({ grams: -5 }))],
+        ["is a question", { text: "Which bread?", toolCalls: [] }],
+      ])("keeps the first answer when the second %s", async (_, second) => {
+        const messages = messageService({ earlierLlmResponses: [logFoodEntries(toast())], llmResponse: second });
+        expect(await messages.service.handleIncomingMessage(message)).toMatchObject({
+          type: "foodLogged",
+          logged: [{ foodName: "Whole-wheat toast" }],
+        });
+        expect(messages.completeCalls).toHaveLength(2);
+      });
+
+      it("asks only once when retryLeftOutFoods is off", async () => {
+        const messages = messageService({ llmResponse: logFoodEntries(toast()), retryLeftOutFoods: false });
+        await messages.service.handleIncomingMessage(message);
+        expect(messages.completeCalls).toHaveLength(1);
+      });
+    });
+
+    it.each(["Two slices of toast!", "This morning I had two slices of toast for breakfast"])(
+      "asks Claude only once when the entry covers the message: %s",
+      async (message) => {
+        const messages = messageService({ llmResponse: logFoodEntries(toast()) });
+        await messages.service.handleIncomingMessage(incoming({ input: text(message) }));
+        expect(messages.completeCalls).toHaveLength(1);
+      },
+    );
 
     it("replies that it failed, saving nothing, when the tool input is invalid twice", async () => {
       const messages = messageService({ llmResponse: logFoodEntries(toast({ grams: -5 })) });
@@ -474,6 +520,7 @@ function messageService({
   llmError,
   maxVoiceNoteSeconds = 120,
   defaultTimeZone = "UTC",
+  retryLeftOutFoods = true,
 }: {
   alreadyStored?: boolean;
   // The early check misses the message, but the insert in the transaction finds it.
@@ -486,6 +533,7 @@ function messageService({
   llmError?: Error;
   maxVoiceNoteSeconds?: number;
   defaultTimeZone?: string;
+  retryLeftOutFoods?: boolean;
 } = {}) {
   let inTransaction = false;
   let transactionCount = 0;
@@ -599,6 +647,7 @@ function messageService({
     llm,
     maxVoiceNoteSeconds,
     defaultTimeZone,
+    retryLeftOutFoods,
   });
   return {
     service,
