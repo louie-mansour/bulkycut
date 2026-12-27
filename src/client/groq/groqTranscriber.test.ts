@@ -28,26 +28,70 @@ describe("groqTranscriber", () => {
     expect(await createGroqTranscriber(config, groq.fetch).transcribe(audio)).toBe("Two slices of toast.");
   });
 
-  it("throws with Groq's status and message when the request fails", async () => {
+  it("throws Groq's status and message, without retrying, when Groq rejects the request", async () => {
     const groq = fakeGroq(new Response('{"error":{"message":"file must be one of …"}}', { status: 400 }));
 
-    const result = createGroqTranscriber(config, groq.fetch).transcribe(audio);
+    const result = createGroqTranscriber(config, groq.fetch, groq.wait).transcribe(audio);
 
     await expect(result).rejects.toThrow(TranscriptionError);
     await expect(result).rejects.toThrow(/400.*file must be one of/);
+    expect(groq.requests).toHaveLength(1);
   });
 
-  it("throws when the response has no transcript", async () => {
-    const groq = fakeGroq(Response.json({ unexpected: true }));
-    await expect(createGroqTranscriber(config, groq.fetch).transcribe(audio)).rejects.toThrow();
+  it.each([
+    ["has no transcript", Response.json({ unexpected: true })],
+    ["isn't JSON", new Response("<html>")],
+  ])("throws a TranscriptionError when the response %s", async (_case, response) => {
+    const groq = fakeGroq(response);
+    const result = createGroqTranscriber(config, groq.fetch, groq.wait).transcribe(audio);
+    await expect(result).rejects.toThrow(TranscriptionError);
+  });
+
+  it("retries twice, waiting longer each time, then throws", async () => {
+    const groq = fakeGroq(new Response("overloaded", { status: 503 }));
+
+    const result = createGroqTranscriber(config, groq.fetch, groq.wait).transcribe(audio);
+
+    await expect(result).rejects.toThrow(TranscriptionError);
+    await expect(result).rejects.toThrow(/503.*overloaded/);
+    expect(groq.requests).toHaveLength(3);
+    expect(groq.waits).toEqual([500, 1000]);
+  });
+
+  it.each([
+    ["a rate limit", new Response("slow down", { status: 429 })],
+    ["a server error", new Response("oops", { status: 500 })],
+    ["a connection error", new TypeError("fetch failed")],
+    ["a timeout", new DOMException("The operation was aborted due to timeout", "TimeoutError")],
+  ])("sends the audio again after %s", async (_case, failure) => {
+    const groq = fakeGroq(failure, Response.json({ text: "two eggs" }));
+
+    expect(await createGroqTranscriber(config, groq.fetch, groq.wait).transcribe(audio)).toBe("two eggs");
+
+    expect(groq.requests).toHaveLength(2);
+    const resent = (await groq.requests[1]!.formData()).get("file") as File;
+    expect(await resent.text()).toBe("OggS fake opus");
+  });
+
+  it("throws a TranscriptionError when Groq can never be reached", async () => {
+    const groq = fakeGroq(new TypeError("fetch failed"));
+
+    const result = createGroqTranscriber(config, groq.fetch, groq.wait).transcribe(audio);
+
+    await expect(result).rejects.toThrow(TranscriptionError);
+    expect(groq.requests).toHaveLength(3);
   });
 });
 
-function fakeGroq(response: Response) {
+// Answers each request with the next response in turn, repeating the last one. An Error is thrown instead.
+function fakeGroq(...responses: (Response | Error)[]) {
   const requests: Request[] = [];
+  const waits: number[] = [];
   const fetchFn: typeof fetch = async (input, init) => {
     requests.push(new Request(input, init));
-    return response;
+    const response = responses[Math.min(requests.length, responses.length) - 1]!;
+    if (response instanceof Error) throw response;
+    return response.clone();
   };
-  return { fetch: fetchFn, requests };
+  return { fetch: fetchFn, requests, wait: async (ms: number) => void waits.push(ms), waits };
 }

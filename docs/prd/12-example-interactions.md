@@ -61,6 +61,11 @@ How much did you have? A rough guess like "half a cup" is fine.
 ⚠️ I couldn't process that, and nothing was logged. Please send it again.
 ```
 
+**Transcription failure** (Groq still failing after the retries in NFR-2)
+```
+⚠️ I couldn't transcribe that recording, and nothing was logged. Please send it again, or type it instead.
+```
+
 ## 12.2 Later milestones (wording settled in their design reviews)
 
 **Weigh-in**

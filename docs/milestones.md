@@ -203,8 +203,8 @@ As the owner, I want a reply within a few seconds, so that logging doesn't feel 
 
 ### M2.5 Transcription failures are handled clearly
 As the owner, I want a clear message if transcription fails, so that I know to resend or type instead.
-- [ ] STT calls retry up to 2 times with exponential backoff
-- [ ] After that, the bot replies with a clear error and suggests typing the message
+- [x] STT calls retry up to 2 times with exponential backoff
+- [x] After that, the bot replies with a clear error and suggests typing the message
 
 *PRD: NFR-2*
 

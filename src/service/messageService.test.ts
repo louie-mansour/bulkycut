@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createMessageService, type IncomingMessage, type UserInput, type VoiceNote } from "./messageService.js";
 import { LlmError, type LlmClient, type LlmRequest, type LlmResponse } from "../client/anthropic/anthropicLlmClient.js";
-import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
+import { TranscriptionError, type Audio, type Transcriber } from "../client/groq/groqTranscriber.js";
 import { createLogger } from "../logger/logger.js";
 import type {
   FoodEntryRecord,
@@ -543,6 +543,20 @@ describe("messageService", () => {
       expect(reply).toStrictEqual({ type: "emptyVoiceNote" });
       expect(messages.completeCalls).toEqual([]);
     });
+
+    it("replies that transcription failed, storing nothing and without calling Claude", async () => {
+      const messages = messageService({ transcriptionError: new TranscriptionError("Groq failed with 503") });
+      const reply = await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }));
+      expect(reply).toStrictEqual({ type: "transcriptionFailed" });
+      expect(messages.createCalls).toEqual([]);
+      expect(messages.completeCalls).toEqual([]);
+    });
+
+    it("rethrows an error that isn't the transcriber's, so the bot's error handler sees it", async () => {
+      const messages = messageService({ transcriptionError: new Error("bug") });
+      const result = messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }));
+      await expect(result).rejects.toThrow("bug");
+    });
   });
 });
 
@@ -550,6 +564,7 @@ function messageService({
   alreadyStored = false,
   storedConcurrently = false,
   transcript = "hello",
+  transcriptionError,
   earlierLlmResponses = [],
   llmResponse = { text: "Hi!", toolCalls: [] } as LlmResponse,
   llmText,
@@ -562,6 +577,7 @@ function messageService({
   // The early check misses the message, but the insert in the transaction finds it.
   storedConcurrently?: boolean;
   transcript?: string;
+  transcriptionError?: Error;
   // Returned in order before `llmResponse`, which answers every later call.
   earlierLlmResponses?: LlmResponse[];
   llmResponse?: LlmResponse;
@@ -650,6 +666,7 @@ function messageService({
     async transcribe(audio) {
       recordExternalCall();
       transcribeCalls.push(audio);
+      if (transcriptionError) throw transcriptionError;
       return transcript;
     },
   };

@@ -15,6 +15,8 @@ export function renderReply(reply: Reply): string {
       return `That recording is ${reply.durationSeconds} s long. Please keep recordings under ${reply.maxVoiceNoteSeconds} s.`;
     case "emptyVoiceNote":
       return "🎤 I couldn't hear anything in that recording.";
+    case "transcriptionFailed":
+      return "⚠️ I couldn't transcribe that recording, and nothing was logged. Please send it again, or type it instead.";
   }
 }
 

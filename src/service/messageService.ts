@@ -1,5 +1,5 @@
 import { LlmError, type LlmClient } from "../client/anthropic/anthropicLlmClient.js";
-import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
+import { TranscriptionError, type Audio, type Transcriber } from "../client/groq/groqTranscriber.js";
 import type { Logger } from "../logger/logger.js";
 import { timeStage } from "../logger/messageTrace.js";
 import type { FoodEntry } from "../model/foodEntry.js";
@@ -26,7 +26,8 @@ export type Reply =
   | { type: "agentText"; transcript?: string; text: string }
   | { type: "agentFailed"; transcript?: string }
   | { type: "voiceNoteTooLong"; durationSeconds: number; maxVoiceNoteSeconds: number }
-  | { type: "emptyVoiceNote" };
+  | { type: "emptyVoiceNote" }
+  | { type: "transcriptionFailed" };
 
 export type FoodLog = {
   // The entries this message logged, in the order the agent listed them.
@@ -119,10 +120,11 @@ export function createMessageService({
       const today = logDateOf(message.sentAt, defaultTimeZone);
       // Outside the transaction, so no connection or row lock is held while external services respond.
       // Nothing is written before this succeeds, so a failed attempt leaves no trace and its redelivery is processed.
-      const text = input.type === "text" ? input.text : await transcribeVoiceNote(input.voiceNote);
+      const text = input.type === "text" ? input.text : await tryTranscribe(input.voiceNote);
+      if (text === undefined) return { type: "transcriptionFailed" };
       // Not stored, so a redelivery is transcribed again.
       if (input.type === "voice" && text === "") return { type: "emptyVoiceNote" };
-      const agentResponse = await respondOrFail({
+      const agentResponse = await tryRespond({
         message: text,
         sentAt: message.sentAt,
         timeZone: defaultTimeZone,
@@ -161,7 +163,17 @@ export function createMessageService({
     },
   };
 
-  async function respondOrFail(request: AgentRequest): Promise<AgentResponse | undefined> {
+  async function tryTranscribe(voiceNote: VoiceNote): Promise<string | undefined> {
+    try {
+      return await transcribeVoiceNote(voiceNote);
+    } catch (err) {
+      if (!(err instanceof TranscriptionError)) throw err;
+      logger.error({ err }, "Transcription failed, so nothing was logged");
+      return undefined;
+    }
+  }
+
+  async function tryRespond(request: AgentRequest): Promise<AgentResponse | undefined> {
     try {
       return await respondToMessage(llm, request, logger, { retryLeftOutFoods });
     } catch (err) {

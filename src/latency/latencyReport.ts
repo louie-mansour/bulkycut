@@ -7,7 +7,7 @@ export function describeLatency(logLines: string): string {
   const messages = parseTracedMessages(logLines);
   // Declined and resent messages are answered in milliseconds, so counting them would flatter the numbers.
   const answered = messages.filter((message) => message.agentMs !== undefined);
-  const failures = messages.filter(({ outcome }) => outcome === "error" || outcome === "agentFailed").length;
+  const failures = messages.filter(({ outcome }) => FAILED_OUTCOMES.includes(outcome)).length;
   return [
     describeGroup("Voice notes", answered.filter(({ inputType }) => inputType === "voice")),
     describeGroup("Text messages", answered.filter(({ inputType }) => inputType === "text")),
@@ -33,6 +33,8 @@ export function percentile(values: number[], percent: number): number {
 // PRD NFR-1, which covers voice notes.
 const MEDIAN_TARGET_MS = 6_000;
 const P95_TARGET_MS = 12_000;
+
+const FAILED_OUTCOMES = ["error", "agentFailed", "transcriptionFailed"];
 
 const SLOWEST_SHOWN = 5;
 

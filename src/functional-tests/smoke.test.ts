@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LlmError } from "../client/anthropic/anthropicLlmClient.js";
+import { TranscriptionError } from "../client/groq/groqTranscriber.js";
 import type { UserRepository } from "../repository/userRepository.js";
 import {
   AUDIO_FILE_PATH,
@@ -117,6 +118,32 @@ describe("telegram bot", () => {
         payload: { chat_id: OWNER_ID, text: '🎤 "two slices of toast"\n\nWhich bread?', parse_mode: "HTML" },
       },
     ]);
+  });
+
+  it("suggests typing when a voice note still can't be transcribed after retries", async () => {
+    const { bot, calls, completed, logLines } = testBot({
+      transcriptionError: new TranscriptionError("Groq transcription failed with 503"),
+    });
+
+    await bot.handleUpdate(voiceMessage(OWNER_ID));
+
+    expect(completed).toEqual([]);
+    expect(calls.filter(({ method }) => method === "sendMessage")).toEqual([
+      {
+        method: "sendMessage",
+        payload: {
+          chat_id: OWNER_ID,
+          text: "⚠️ I couldn't transcribe that recording, and nothing was logged. Please send it again, or type it instead.",
+          parse_mode: "HTML",
+        },
+      },
+    ]);
+    expect(logLines()).toContainEqual(
+      expect.objectContaining({ level: "error", msg: "Transcription failed, so nothing was logged", updateId: 1 }),
+    );
+    expect(logLines()).toContainEqual(
+      expect.objectContaining({ msg: "Handled message", outcome: "transcriptionFailed" }),
+    );
   });
 
   it("sends the downloaded voice note to the transcriber as .ogg", async () => {

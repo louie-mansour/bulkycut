@@ -45,8 +45,8 @@ describe("describeLatency", () => {
     expect(describeLatency([handled({}), declined].join("\n"))).toContain("Voice notes: 1");
   });
 
-  it("counts failures, including ones before Claude was called", () => {
-    const failed = handled({ outcome: "error", agentMs: undefined, agentTurnsMs: undefined });
+  it.each(["error", "transcriptionFailed"])("counts %s as a failure, though Claude was never called", (outcome) => {
+    const failed = handled({ outcome, agentMs: undefined, agentTurnsMs: undefined });
 
     expect(describeLatency([handled({}), failed].join("\n"))).toContain("Failures: 1 of 2 messages");
   });

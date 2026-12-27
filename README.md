@@ -32,6 +32,8 @@ Voice notes are transcribed by Groq's `whisper-large-v3-turbo` (`STT_MODEL`) beh
 
 **Privacy.** Audio is downloaded into memory, sent to Groq, and dropped. It is never written to disk or the database (NFR-4).
 
+**Failures.** A failed transcription is retried up to 2 times with exponential backoff (connection errors, 10 s timeouts, 408s, 429s, 5xx responses). If it still fails, or Groq rejects the file, the bot replies "⚠️ I couldn't transcribe that recording, and nothing was logged. Please send it again, or type it instead." (PRD NFR-2).
+
 **Cost.**
 - Groq charges $0.04 per audio hour for `whisper-large-v3-turbo`. `whisper-large-v3` is $0.111 per hour and not worth the extra for short notes.
 - Every request is billed as at least 10 s, so a 3 s note costs the same as a 10 s one. That's about $0.0001 per note.

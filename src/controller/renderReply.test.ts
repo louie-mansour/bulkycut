@@ -66,4 +66,10 @@ describe("renderReply", () => {
   it("says when a voice note had no speech", () => {
     expect(renderReply({ type: "emptyVoiceNote" })).toBe("🎤 I couldn't hear anything in that recording.");
   });
+
+  it("suggests typing when transcription failed", () => {
+    expect(renderReply({ type: "transcriptionFailed" })).toBe(
+      "⚠️ I couldn't transcribe that recording, and nothing was logged. Please send it again, or type it instead.",
+    );
+  });
 });

@@ -30,6 +30,7 @@ export function testBot({
   incomingMessages = fakeIncomingMessageRepository(),
   foodEntries = fakeFoodEntryRepository(),
   transcript = "two slices of toast",
+  transcriptionError,
   llmResponse = { text: "Hi! Tell me what you ate.", toolCalls: [] },
   llm,
   audioFilePath = AUDIO_FILE_PATH,
@@ -39,6 +40,7 @@ export function testBot({
   incomingMessages?: IncomingMessageRepository;
   foodEntries?: FoodEntryRepository;
   transcript?: string;
+  transcriptionError?: Error;
   llmResponse?: LlmResponse;
   llm?: LlmClient;
   audioFilePath?: string;
@@ -58,6 +60,7 @@ export function testBot({
   const transcriber: Transcriber = {
     async transcribe(audio) {
       transcribed.push(audio);
+      if (transcriptionError) throw transcriptionError;
       return transcript;
     },
   };
