@@ -187,9 +187,10 @@ As the owner, I want every voice reply to start with the transcript, so that I c
 
 *PRD: FR-3*
 
-### M2.3 Food words are transcribed accurately
+### M2.3 Food words are transcribed accurately *(deferred)*
 As the owner, I want food names and units recognized reliably, so that "cottage cheese" isn't heard as something else.
-- [ ] A vocabulary hint (food and unit terms) is passed to the STT call
+
+Deferred on 2026-12-27. A vocabulary hint was tried on synthetic speech: common foods, including cottage cheese, were already right without it, and results on rare ones were mixed. Revisit if real voice notes show food words being misheard. First option: tell Claude the text is a transcript, so it can work out misheard foods.
 
 *PRD: §9.3*
 
