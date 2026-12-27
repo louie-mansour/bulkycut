@@ -1,3 +1,4 @@
+import { extname } from "node:path";
 import { Composer, type Context, type Filter } from "grammy";
 import type { TelegramFileClient } from "../client/telegram/telegramFiles.js";
 import type { Audio } from "../client/groq/groqTranscriber.js";
@@ -10,10 +11,11 @@ export function createTelegramController(messages: MessageService, files: Telegr
   router.on("message:text", (ctx) => handleMessage(ctx, messages, { type: "text", text: ctx.message.text }));
 
   router.on("message:voice", (ctx) =>
-    handleMessage(ctx, messages, {
-      type: "voice",
-      voiceNote: { durationSeconds: ctx.message.voice.duration, download: () => downloadVoiceNote(ctx, files) },
-    }),
+    handleMessage(ctx, messages, voiceInput(ctx, files, ctx.message.voice.duration)),
+  );
+
+  router.on("message:audio", (ctx) =>
+    handleMessage(ctx, messages, voiceInput(ctx, files, ctx.message.audio.duration)),
   );
 
   router.on("message", (ctx) => ctx.reply(UNSUPPORTED_MESSAGE_REPLY));
@@ -48,14 +50,23 @@ function showTyping(ctx: Context): () => void {
   return () => clearInterval(interval);
 }
 
+function voiceInput(ctx: Context, files: TelegramFileClient, durationSeconds: number): UserInput {
+  return { type: "voice", voiceNote: { durationSeconds, download: () => downloadVoiceNote(ctx, files) } };
+}
+
 async function downloadVoiceNote(ctx: Context, files: TelegramFileClient): Promise<Audio> {
   const file = await ctx.getFile();
   if (file.file_path === undefined) throw new Error(`Telegram returned no file_path for voice note ${file.file_id}`);
-  // Telegram stores voice notes as `.oga`, which Groq's list of accepted extensions omits. The bytes are
-  // already Ogg/Opus, so renaming is all the conversion needed.
-  return { data: await files.download(file.file_path), fileName: "voice-note.ogg" };
+  return { data: await files.download(file.file_path), fileName: `voice-note${groqExtensionOf(file.file_path)}` };
+}
+
+// Groq tells the format from the extension, and its list of accepted ones omits `.oga` (Telegram's voice notes)
+// and `.opus` (WhatsApp's). Both are already Ogg/Opus, so renaming is all the conversion needed.
+function groqExtensionOf(filePath: string): string {
+  const extension = extname(filePath).toLowerCase();
+  return extension === ".oga" || extension === ".opus" ? ".ogg" : extension;
 }
 
 const TYPING_RESEND_MS = 4_500;
 
-const UNSUPPORTED_MESSAGE_REPLY = "I can only read text messages and voice notes.";
+const UNSUPPORTED_MESSAGE_REPLY = "I can only read text messages, voice notes and audio files.";

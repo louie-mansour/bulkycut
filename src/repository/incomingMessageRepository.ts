@@ -10,7 +10,7 @@ export type IncomingMessageRecord = Pick<
 export type NewIncomingMessageRecord = Pick<
   typeof incomingMessages.$inferInsert,
   "userId" | "telegramUpdateId" | "telegramMessageId"
-> & { text: string };
+> & { inputType: "voice" | "text"; text: string };
 
 export type ReplyRecord = ReplyJson;
 

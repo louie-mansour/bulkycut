@@ -2,7 +2,15 @@ import { describe, expect } from "vitest";
 import type { Db } from "../db/client.js";
 import { incomingMessages, users } from "../db/schema.js";
 import { dbTest } from "./dbTest.js";
-import { OWNER_ID, STRANGER_ID, stickerMessage, testBot, textMessage } from "./testBot.js";
+import {
+  audioMessage,
+  OWNER_ID,
+  STRANGER_ID,
+  stickerMessage,
+  testBot,
+  textMessage,
+  voiceMessage,
+} from "./testBot.js";
 
 describe("incoming_messages (Postgres)", () => {
   dbTest("stores each message with its update ID against the owner's users row", async ({ db }) => {
@@ -16,7 +24,21 @@ describe("incoming_messages (Postgres)", () => {
     ]);
   });
 
-  dbTest("stores nothing for a message that is neither text nor voice", async ({ db }) => {
+  dbTest("stores whether each message was typed or spoken", async ({ db }) => {
+    const { bot } = testBot({ db, transcript: "two slices of toast" });
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "hello", { updateId: 1 }));
+    await bot.handleUpdate(voiceMessage(OWNER_ID, { updateId: 2 }));
+    await bot.handleUpdate(audioMessage(OWNER_ID, { updateId: 3 }));
+
+    expect(await db.select().from(incomingMessages).orderBy(incomingMessages.id)).toEqual([
+      expect.objectContaining({ inputType: "text", text: "hello" }),
+      expect.objectContaining({ inputType: "voice", text: "two slices of toast" }),
+      expect.objectContaining({ inputType: "voice", text: "two slices of toast" }),
+    ]);
+  });
+
+  dbTest("stores nothing for a message that is neither text nor audio", async ({ db }) => {
     const { bot } = postgresBot(db);
 
     await bot.handleUpdate(stickerMessage(OWNER_ID));

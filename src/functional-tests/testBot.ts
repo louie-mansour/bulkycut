@@ -21,6 +21,7 @@ export const OWNER_ID = 42;
 export const STRANGER_ID = 666;
 
 export const VOICE_FILE_PATH = "voice/file_1.oga";
+export const AUDIO_FILE_PATH = "music/file_2.m4a";
 
 // Pass `db` to run against Postgres; otherwise in-memory repositories stand in, without rollback.
 export function testBot({
@@ -31,6 +32,7 @@ export function testBot({
   transcript = "two slices of toast",
   llmResponse = { text: "Hi! Tell me what you ate.", toolCalls: [] },
   llm,
+  audioFilePath = AUDIO_FILE_PATH,
 }: {
   db?: Db;
   users?: UserRepository;
@@ -39,6 +41,7 @@ export function testBot({
   transcript?: string;
   llmResponse?: LlmResponse;
   llm?: LlmClient;
+  audioFilePath?: string;
 } = {}) {
   const written: string[] = [];
   const logger = createLogger("info", { write: (line) => void written.push(line) });
@@ -103,7 +106,8 @@ export function testBot({
     calls.push({ method, payload });
     if (method === "getFile") {
       const { file_id } = payload as { file_id: string };
-      return { ok: true, result: { file_id, file_unique_id: file_id, file_path: VOICE_FILE_PATH } } as never;
+      const file_path = file_id === AUDIO_FILE_ID ? audioFilePath : VOICE_FILE_PATH;
+      return { ok: true, result: { file_id, file_unique_id: file_id, file_path } } as never;
     }
     return { ok: true, result: true } as never;
   });
@@ -186,6 +190,29 @@ export function voiceMessage(
     },
   };
 }
+
+export function audioMessage(
+  fromId: number,
+  { updateId = 1, durationSeconds = 5 }: { updateId?: number; durationSeconds?: number } = {},
+): Update {
+  return {
+    update_id: updateId,
+    message: {
+      message_id: updateId,
+      date: 0,
+      chat: { id: fromId, type: "private", first_name: "u" },
+      from: { id: fromId, is_bot: false, first_name: "u" },
+      audio: {
+        file_id: AUDIO_FILE_ID,
+        file_unique_id: "audio-unique-id",
+        duration: durationSeconds,
+        mime_type: "audio/mp4",
+      },
+    },
+  };
+}
+
+const AUDIO_FILE_ID = "audio-file-id";
 
 function fakeUserRepository(): UserRepository {
   return {

@@ -176,8 +176,8 @@ As the developer, I want the problems `make eval` exposed fixed, so that message
 ### M2.1 Log food by voice
 As the owner, I want to send a voice note describing what I ate, so that I can log without typing.
 - [x] The M0 `Transcriber` output feeds the same agent as text
-- [ ] Voice notes and audio files are both accepted
-- [ ] `incoming_messages.input_type` is stored (the transcript is already stored in `text`, since M1.6)
+- [x] Voice notes and audio files are both accepted
+- [x] `incoming_messages.input_type` is stored (the transcript is already stored in `text`, since M1.6)
 
 *PRD: U1, FR-1, FR-2*
 

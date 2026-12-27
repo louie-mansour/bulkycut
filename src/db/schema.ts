@@ -11,7 +11,8 @@ export const users = pgTable("users", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// input_type is added by M2.1's migration.
+export const inputType = pgEnum("input_type", ["voice", "text"]);
+
 export const incomingMessages = pgTable(
   "incoming_messages",
   {
@@ -21,6 +22,8 @@ export const incomingMessages = pgTable(
       .references(() => users.id),
     telegramUpdateId: integer("telegram_update_id").notNull(),
     telegramMessageId: integer("telegram_message_id").notNull(),
+    // Null only for messages stored before M2.1, whose type wasn't recorded.
+    inputType: inputType("input_type"),
     text: text("text"),
     // Structured rather than as sent, so the agent reads its past replies without Telegram markup.
     reply: jsonb("reply").$type<ReplyJson>(),

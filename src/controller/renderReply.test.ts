@@ -59,11 +59,11 @@ describe("renderReply", () => {
 
   it("asks for a shorter voice note", () => {
     expect(renderReply({ type: "voiceNoteTooLong", durationSeconds: 61, maxVoiceNoteSeconds: 60 })).toBe(
-      "That voice note is 61 s long. Please keep voice notes under 60 s.",
+      "That recording is 61 s long. Please keep recordings under 60 s.",
     );
   });
 
   it("says when a voice note had no speech", () => {
-    expect(renderReply({ type: "emptyVoiceNote" })).toBe("🎤 I couldn't hear anything in that voice note.");
+    expect(renderReply({ type: "emptyVoiceNote" })).toBe("🎤 I couldn't hear anything in that recording.");
   });
 });

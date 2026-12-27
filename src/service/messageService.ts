@@ -138,6 +138,7 @@ export function createMessageService({
           userId: user.id,
           telegramUpdateId: message.telegramUpdateId,
           telegramMessageId: message.telegramMessageId,
+          inputType: input.type,
           text,
         });
         // A copy that arrived alongside this one got here first.

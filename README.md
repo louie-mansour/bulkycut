@@ -28,6 +28,8 @@ Voice notes are transcribed by Groq's `whisper-large-v3-turbo` (`STT_MODEL`) beh
 
 **Format: no conversion.** Telegram voice notes are Opus audio in an Ogg container. Groq accepts `ogg` (its list: flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm), so the bytes are sent unchanged and no ffmpeg is needed. One catch: Telegram serves them with a `.oga` path, and `oga` is not on Groq's list, so the file is renamed to `voice-note.ogg` before upload.
 
+**Audio files** that Telegram shows in its audio player, such as an `.m4a` recording, are handled like voice notes, with the same length limit, and are stored with `input_type` `voice`. They keep their own extension, except `.opus`, which is also renamed to `.ogg`. A recording that Telegram delivers as a plain document is turned away, because a document has no duration to check against the limit.
+
 **Privacy.** Audio is downloaded into memory, sent to Groq, and dropped. It is never written to disk or the database (NFR-4).
 
 **Cost.**

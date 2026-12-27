@@ -16,6 +16,7 @@ targets                        -- append-only; the latest effective_from wins
 incoming_messages              -- one row per Telegram message processed
   id · user_id · telegram_update_id · telegram_message_id (unique per user)
   input_type (voice|text) · text · reply (jsonb) · created_at
+                               -- input_type is voice for audio files too, and null for messages from before M2.1
                                -- text is the message as the agent read it: typed text, or a voice note's transcript
                                -- reply is the logged entries and the agent's text, not the rendered Telegram message
                                -- text and reply feed the agent's 6-exchange / 2-hour context

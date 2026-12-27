@@ -12,9 +12,9 @@ export function renderReply(reply: Reply): string {
     case "agentFailed":
       return withTranscript(reply.transcript, "⚠️ I couldn't process that, and nothing was logged. Please send it again.");
     case "voiceNoteTooLong":
-      return `That voice note is ${reply.durationSeconds} s long. Please keep voice notes under ${reply.maxVoiceNoteSeconds} s.`;
+      return `That recording is ${reply.durationSeconds} s long. Please keep recordings under ${reply.maxVoiceNoteSeconds} s.`;
     case "emptyVoiceNote":
-      return "🎤 I couldn't hear anything in that voice note.";
+      return "🎤 I couldn't hear anything in that recording.";
   }
 }
 

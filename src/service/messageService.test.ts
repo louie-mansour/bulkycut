@@ -26,7 +26,7 @@ describe("messageService", () => {
   it("stores the message against the sender's users row", async () => {
     const messages = messageService();
     await messages.service.handleIncomingMessage(incoming({ telegramUpdateId: 100, telegramMessageId: 9 }));
-    expect(messages.createCalls).toEqual([{ userId: 1, telegramUpdateId: 100, telegramMessageId: 9, text: "hello" }]);
+    expect(messages.createCalls).toEqual([{ userId: 1, telegramUpdateId: 100, telegramMessageId: 9, inputType: "text", text: "hello" }]);
   });
 
   it("returns no reply for a message that was already stored", async () => {
@@ -502,7 +502,7 @@ describe("messageService", () => {
       const messages = messageService({ transcript: "two slices of toast" });
       await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 3, input: voice(voiceNote()) }));
       expect(messages.createCalls).toEqual([
-        { userId: 1, telegramUpdateId: 1, telegramMessageId: 3, text: "two slices of toast" },
+        { userId: 1, telegramUpdateId: 1, telegramMessageId: 3, inputType: "voice", text: "two slices of toast" },
       ]);
     });
 

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { LlmError } from "../client/anthropic/anthropicLlmClient.js";
 import type { UserRepository } from "../repository/userRepository.js";
 import {
+  AUDIO_FILE_PATH,
+  audioMessage,
   OWNER_ID,
   STRANGER_ID,
   stickerMessage,
@@ -83,7 +85,7 @@ describe("telegram bot", () => {
     );
   });
 
-  it("turns away a message that is neither text nor voice", async () => {
+  it("turns away a message that is neither text nor audio", async () => {
     const { bot, calls, completed, findOrCreateCalls } = testBot();
 
     await bot.handleUpdate(stickerMessage(OWNER_ID));
@@ -91,7 +93,10 @@ describe("telegram bot", () => {
     expect(findOrCreateCalls).toEqual([]);
     expect(completed).toEqual([]);
     expect(calls).toEqual([
-      { method: "sendMessage", payload: { chat_id: OWNER_ID, text: "I can only read text messages and voice notes." } },
+      {
+        method: "sendMessage",
+        payload: { chat_id: OWNER_ID, text: "I can only read text messages, voice notes and audio files." },
+      },
     ]);
   });
 
@@ -124,6 +129,46 @@ describe("telegram bot", () => {
     expect(await transcribed[0]!.data.text()).toBe("OggS fake opus");
   });
 
+  it("replies to an audio file as it does to a voice note", async () => {
+    const { bot, calls, completed } = testBot({
+      transcript: "two slices of toast",
+      llmResponse: { text: "Which bread?", toolCalls: [] },
+    });
+
+    await bot.handleUpdate(audioMessage(OWNER_ID));
+
+    expect(completed[0]!.userMessage).toContain("two slices of toast");
+    expect(calls).toEqual([
+      { method: "getFile", payload: { file_id: "audio-file-id" } },
+      {
+        method: "sendMessage",
+        payload: { chat_id: OWNER_ID, text: '🎤 "two slices of toast"\n\nWhich bread?', parse_mode: "HTML" },
+      },
+    ]);
+  });
+
+  it.each([
+    { audioFilePath: AUDIO_FILE_PATH, fileName: "voice-note.m4a" },
+    { audioFilePath: "music/file_3.MP3", fileName: "voice-note.mp3" },
+    { audioFilePath: "music/file_4.opus", fileName: "voice-note.ogg" },
+  ])("sends the audio file $audioFilePath to the transcriber as $fileName", async ({ audioFilePath, fileName }) => {
+    const { bot, downloadedPaths, transcribed } = testBot({ audioFilePath });
+
+    await bot.handleUpdate(audioMessage(OWNER_ID));
+
+    expect(downloadedPaths).toEqual([audioFilePath]);
+    expect(transcribed.map((audio) => audio.fileName)).toEqual([fileName]);
+  });
+
+  it("declines an over-long audio file without fetching it", async () => {
+    const { bot, calls, transcribed } = testBot();
+
+    await bot.handleUpdate(audioMessage(OWNER_ID, { durationSeconds: 121 }));
+
+    expect(calls.map((call) => call.method)).toEqual(["sendMessage"]);
+    expect(transcribed).toEqual([]);
+  });
+
   it("neither downloads nor transcribes a resent voice note", async () => {
     const { bot, calls, transcribed } = testBot();
 
@@ -144,7 +189,7 @@ describe("telegram bot", () => {
         method: "sendMessage",
         payload: {
           chat_id: OWNER_ID,
-          text: "That voice note is 121 s long. Please keep voice notes under 120 s.",
+          text: "That recording is 121 s long. Please keep recordings under 120 s.",
           parse_mode: "HTML",
         },
       },
