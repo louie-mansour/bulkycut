@@ -2,28 +2,45 @@ import { extname } from "node:path";
 import { Composer, type Context, type Filter } from "grammy";
 import type { TelegramFileClient } from "../client/telegram/telegramFiles.js";
 import type { Audio } from "../client/groq/groqTranscriber.js";
+import type { Logger } from "../logger/logger.js";
+import { timeStage, traceMessage } from "../logger/messageTrace.js";
 import type { MessageService, UserInput } from "../service/messageService.js";
 import { renderReply } from "./renderReply.js";
 
-export function createTelegramController(messages: MessageService, files: TelegramFileClient): Composer<Context> {
+export function createTelegramController(
+  messages: MessageService,
+  files: TelegramFileClient,
+  logger: Logger,
+): Composer<Context> {
   const router = new Composer<Context>();
 
-  router.on("message:text", (ctx) => handleMessage(ctx, messages, { type: "text", text: ctx.message.text }));
+  router.on("message:text", (ctx) => tracedHandle(ctx, { type: "text", text: ctx.message.text }));
 
-  router.on("message:voice", (ctx) =>
-    handleMessage(ctx, messages, voiceInput(ctx, files, ctx.message.voice.duration)),
-  );
+  router.on("message:voice", (ctx) => tracedHandle(ctx, voiceInput(ctx, files, ctx.message.voice.duration)));
 
-  router.on("message:audio", (ctx) =>
-    handleMessage(ctx, messages, voiceInput(ctx, files, ctx.message.audio.duration)),
-  );
+  router.on("message:audio", (ctx) => tracedHandle(ctx, voiceInput(ctx, files, ctx.message.audio.duration)));
 
   router.on("message", (ctx) => ctx.reply(UNSUPPORTED_MESSAGE_REPLY));
 
   return router;
+
+  function tracedHandle(ctx: Filter<Context, "message">, input: UserInput) {
+    const fields = {
+      inputType: input.type,
+      voiceNoteSeconds: input.type === "voice" ? input.voiceNote.durationSeconds : undefined,
+      // Not part of totalMs. Updates are handled one at a time, so this is where a queue shows up. Telegram gives
+      // whole seconds, so it can be up to a second too high.
+      waitMs: Math.max(0, Date.now() - ctx.message.date * 1000),
+    };
+    return traceMessage(logger, fields, () => handleMessage(ctx, messages, input));
+  }
 }
 
-async function handleMessage(ctx: Filter<Context, "message">, messages: MessageService, input: UserInput) {
+async function handleMessage(
+  ctx: Filter<Context, "message">,
+  messages: MessageService,
+  input: UserInput,
+): Promise<string> {
   const stopTyping = showTyping(ctx);
   let response;
   try {
@@ -38,7 +55,10 @@ async function handleMessage(ctx: Filter<Context, "message">, messages: MessageS
     stopTyping();
   }
   // No response means Telegram resent a message that was already received, so it gets no second reply.
-  if (response !== undefined) await ctx.reply(renderReply(response), { parse_mode: "HTML" });
+  if (response === undefined) return "redelivery";
+  const html = renderReply(response);
+  await timeStage("reply", () => ctx.reply(html, { parse_mode: "HTML" }));
+  return response.type;
 }
 
 // Telegram shows a chat action for at most 5 s, so it's resent until the reply is ready (PRD NFR-1).

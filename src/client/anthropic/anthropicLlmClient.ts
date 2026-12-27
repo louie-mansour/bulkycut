@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { transformJSONSchema, type JSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
 import type { LlmEffort } from "../../config/config.js";
 import type { Logger } from "../../logger/logger.js";
+import { recordTokenUsage, type TokenUsage } from "../../logger/messageTrace.js";
 
 export type LlmClient = {
   complete(request: LlmRequest): Promise<LlmResponse>;
@@ -59,14 +60,18 @@ export function createAnthropicLlmClient(
         tools: tools.map(strictTool),
         ...(tools.length > 0 && { tool_choice: { type: "auto", disable_parallel_tool_use: true } }),
       });
+      const usage: TokenUsage = {
+        inputTokens: anthropicResponse.usage.input_tokens,
+        outputTokens: anthropicResponse.usage.output_tokens,
+        cacheReadInputTokens: anthropicResponse.usage.cache_read_input_tokens ?? 0,
+        cacheCreationInputTokens: anthropicResponse.usage.cache_creation_input_tokens ?? 0,
+      };
+      recordTokenUsage(usage);
       logger.info(
         {
           model: anthropicResponse.model,
           effort: config.effort,
-          inputTokens: anthropicResponse.usage.input_tokens,
-          outputTokens: anthropicResponse.usage.output_tokens,
-          cacheReadInputTokens: anthropicResponse.usage.cache_read_input_tokens ?? 0,
-          cacheCreationInputTokens: anthropicResponse.usage.cache_creation_input_tokens ?? 0,
+          ...usage,
           latencyMs: Math.round(performance.now() - startedAt),
           stopReason: anthropicResponse.stop_reason,
         },

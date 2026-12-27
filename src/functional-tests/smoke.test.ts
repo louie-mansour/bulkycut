@@ -81,8 +81,9 @@ describe("telegram bot", () => {
       },
     ]);
     expect(logLines()).toContainEqual(
-      expect.objectContaining({ level: 50, msg: "The agent failed, so nothing was logged", updateId: 1 }),
+      expect.objectContaining({ level: "error", msg: "The agent failed, so nothing was logged", updateId: 1 }),
     );
+    expect(logLines()).toContainEqual(expect.objectContaining({ msg: "Handled message", outcome: "agentFailed" }));
   });
 
   it("turns away a message that is neither text nor audio", async () => {
@@ -274,7 +275,7 @@ describe("telegram bot", () => {
 
     const ignored = logLines().filter((line) => line.msg === "Ignored update from a non-owner");
     expect(ignored).toHaveLength(2);
-    expect(ignored[0]).toMatchObject({ level: 40, updateId: 1, userId: STRANGER_ID });
+    expect(ignored[0]).toMatchObject({ level: "warn", updateId: 1, userId: STRANGER_ID });
   });
 
   it("tags every log line with the update and user IDs", async () => {
@@ -285,6 +286,29 @@ describe("telegram bot", () => {
     expect(logLines()).toContainEqual(
       expect.objectContaining({ msg: "Incoming message", updateId: 1, userId: OWNER_ID }),
     );
+  });
+
+  it("logs where the time went on a voice note, without what was said", async () => {
+    const { bot, logLines } = testBot({ transcript: "two slices of toast" });
+
+    await bot.handleUpdate(voiceMessage(OWNER_ID, { updateId: 9, durationSeconds: 5 }));
+
+    const handled = logLines().filter((line) => line.msg === "Handled message");
+    expect(handled).toEqual([
+      expect.objectContaining({
+        updateId: 9,
+        inputType: "voice",
+        voiceNoteSeconds: 5,
+        outcome: "agentText",
+        waitMs: expect.any(Number),
+        totalMs: expect.any(Number),
+        downloadMs: expect.any(Number),
+        sttMs: expect.any(Number),
+        agentTurnsMs: [expect.any(Number)],
+        replyMs: expect.any(Number),
+      }),
+    ]);
+    expect(JSON.stringify(handled)).not.toContain("toast");
   });
 
   it("logs a failed update with its IDs and asks the owner to send it again", async () => {
@@ -301,7 +325,7 @@ describe("telegram bot", () => {
     ]);
     expect(logLines()).toContainEqual(
       expect.objectContaining({
-        level: 50,
+        level: "error",
         msg: "Error while handling update",
         updateId: 1,
         userId: OWNER_ID,

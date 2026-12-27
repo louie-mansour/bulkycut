@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { LlmError, type LlmClient, type LlmTool } from "../client/anthropic/anthropicLlmClient.js";
 import type { Logger } from "../logger/logger.js";
+import { timeStage } from "../logger/messageTrace.js";
 import type { FoodEntry } from "../model/foodEntry.js";
 import { previousDate } from "../model/logDate.js";
 import { MEAL_TYPES, mealTypeAt } from "../model/mealType.js";
@@ -104,11 +105,13 @@ async function askForValidAnswer(llm: LlmClient, request: AgentRequest, logger: 
 // One Claude call. Tool results are never sent back for a second turn (PRD §12.1): code renders the reply from what
 // it saved.
 async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> {
-  const llmResponse = await llm.complete({
-    system: SYSTEM_PROMPT,
-    userMessage: userMessageFor(request),
-    tools: [LOG_FOOD_ENTRIES_TOOL],
-  });
+  const llmResponse = await timeStage("agentTurn", () =>
+    llm.complete({
+      system: SYSTEM_PROMPT,
+      userMessage: userMessageFor(request),
+      tools: [LOG_FOOD_ENTRIES_TOOL],
+    }),
+  );
 
   const { message } = request;
   const entries: LogFoodEntry[] = [];

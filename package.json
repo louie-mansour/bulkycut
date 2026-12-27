@@ -7,12 +7,13 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "tsx watch --env-file=.env src/index.ts | pino-pretty",
+    "dev": "mkdir -p logs && tsx watch --env-file=.env src/index.ts | tee -ai logs/dev.jsonl | pino-pretty",
     "start": "tsx --env-file=.env src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "eval": "tsx --env-file=.env src/evaluation/runEvaluation.ts",
+    "latency": "tsx src/latency/runLatencyReport.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate"
   },

@@ -7,6 +7,8 @@ export type { Logger };
 export function createLogger(level: Config["logLevel"], destination?: DestinationStream): Logger {
   const options = {
     level,
+    // Railway documents level names only, not pino's default numbers.
+    formatters: { level: (label: string) => ({ level: label }) },
     redact: [
       "telegramBotToken",
       "databaseUrl",

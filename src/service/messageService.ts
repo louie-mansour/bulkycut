@@ -1,6 +1,7 @@
 import { LlmError, type LlmClient } from "../client/anthropic/anthropicLlmClient.js";
 import type { Audio, Transcriber } from "../client/groq/groqTranscriber.js";
 import type { Logger } from "../logger/logger.js";
+import { timeStage } from "../logger/messageTrace.js";
 import type { FoodEntry } from "../model/foodEntry.js";
 import { logDateOf } from "../model/logDate.js";
 import { scaleToPortion, type Nutrition } from "../model/nutrition.js";
@@ -201,14 +202,10 @@ export function createMessageService({
   }
 
   async function transcribeVoiceNote(voiceNote: VoiceNote): Promise<string> {
-    const startedAt = performance.now();
-    const transcript = await transcriber.transcribe(await voiceNote.download());
+    const audio = await timeStage("download", () => voiceNote.download());
+    const transcript = await timeStage("stt", () => transcriber.transcribe(audio));
     logger.info(
-      {
-        voiceNoteSeconds: voiceNote.durationSeconds,
-        latencyMs: Math.round(performance.now() - startedAt),
-        transcriptLength: transcript.length,
-      },
+      { voiceNoteSeconds: voiceNote.durationSeconds, transcriptLength: transcript.length },
       "Transcribed a voice note",
     );
     return transcript;

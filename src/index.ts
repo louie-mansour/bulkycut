@@ -50,7 +50,7 @@ const messageService = createMessageService({
   defaultTimeZone: config.defaultTimeZone,
   retryLeftOutFoods: config.retryLeftOutFoods,
 });
-const controller = createTelegramController(messageService, createTelegramFileClient(config.telegramBotToken));
+const controller = createTelegramController(messageService, createTelegramFileClient(config.telegramBotToken), logger);
 const bot = createBot(config, { logger, controller });
 
 // --- Lifecycle ---

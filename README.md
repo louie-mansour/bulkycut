@@ -16,7 +16,7 @@ npm run dev               # bot over long polling, reloads on change
 
 Every environment variable is listed in [.env.example](.env.example) and validated at startup by `src/config/config.ts`. A missing or invalid value stops the app with a message naming each bad variable. Secrets live only in `.env`, which is git-ignored.
 
-Logs are JSON lines from pino (what Railway expects); `npm run dev` pipes them through `pino-pretty` for reading. Set `LOG_LEVEL=debug` for more detail.
+Logs are JSON lines from pino (what Railway expects); `npm run dev` pipes them through `pino-pretty` for reading, and also appends the JSON to `logs/dev.jsonl` (git-ignored). Set `LOG_LEVEL=debug` for more detail.
 
 The bot answers only `OWNER_TELEGRAM_ID`; anyone else gets no reply, and each attempt is logged as a warning with their user ID. Message @userinfobot on Telegram to find your ID.
 
@@ -51,6 +51,22 @@ Messages and voice transcripts go to one agent (`src/service/agent.ts`) behind t
 - The SDK retries a failed call up to 2 times with exponential backoff (connection errors, timeouts, 429s, 5xx responses). If the call still fails, or Claude's reply can't be used, the bot replies "⚠️ I couldn't process that, and nothing was logged. Please send it again." (PRD NFR-2).
 - A "typing…" indicator is sent as soon as a text or voice message arrives, and refreshed until the reply is sent (PRD NFR-1).
 
+## Latency
+
+Every text or voice message ends with one `Handled message` log line:
+
+| Field | Meaning |
+|---|---|
+| `updateId`, `inputType`, `voiceNoteSeconds` | Which message it was |
+| `outcome` | The kind of reply (`foodLogged`, `agentText`, `agentFailed`, …), `redelivery` for a skipped resend, or `error` |
+| `totalMs` | From the bot picking the message up to Telegram accepting the reply |
+| `downloadMs`, `sttMs`, `agentMs`, `replyMs` | Time per stage; a stage that didn't run is left out. The rest of `totalMs` is mostly the database |
+| `agentTurnsMs` | One time per Claude call, so more than one means it was asked again |
+| `inputTokens`, `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens` | Added up over the Claude calls that returned |
+| `waitMs` | From sending to pickup, not part of `totalMs`; up to a second too high, since Telegram gives whole seconds |
+
+`npm run latency` summarises `logs/dev.jsonl`: median, 95th percentile and slowest messages by stage, against the voice note targets (median under 6 s, 95th percentile under 12 s, PRD NFR-1).
+
 ## Scripts
 
 | Script | What it does |
@@ -58,6 +74,7 @@ Messages and voice transcripts go to one agent (`src/service/agent.ts`) behind t
 | `npm run dev` | Run the bot with `tsx watch` |
 | `npm test` | Run all tests once. Needs `docker compose up`: `*.db.test.ts` files run against a separate `bulky_cut_test` database, created and migrated automatically (override with `TEST_DATABASE_URL`) |
 | `npm run eval` or `make eval` | Score the agent on known messages against USDA values, with real Claude calls (5 per message). Exits with 1 if a target is missed. Try another model with `LLM_MODEL=… npm run eval` (or `LLM_EFFORT=…`) |
+| `npm run latency` | Summarise latency from `logs/dev.jsonl`, or from another file of JSON logs: `npm run latency -- <file>` |
 | `npm run typecheck` | Type-check with `tsc` |
 | `npm run db:generate` | Generate a migration from `src/db/schema.ts` |
 | `npm run db:migrate` | Apply pending migrations |

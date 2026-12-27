@@ -91,7 +91,7 @@ export function testBot({
   });
   const bot = createBot(
     { telegramBotToken: "123456:fake-token", ownerTelegramId: OWNER_ID },
-    { logger, controller: createTelegramController(messageService, files) },
+    { logger, controller: createTelegramController(messageService, files, logger) },
     { botInfo },
   );
 

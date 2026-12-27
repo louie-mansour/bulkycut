@@ -196,7 +196,7 @@ Deferred on 2026-12-27. A vocabulary hint was tried on synthetic speech: common 
 
 ### M2.4 Replies are fast, and I can see where the time goes
 As the owner, I want a reply within a few seconds, so that logging doesn't feel slow.
-- [ ] Latency is logged per stage (download, STT, each agent turn, reply) along with update ID and tokens
+- [x] Latency is logged per stage (download, STT, each agent turn, reply) along with update ID and tokens
 - [ ] Measured on real use: median under 6 s, 95th percentile under 12 s
 
 *PRD: NFR-1, NFR-5*
@@ -421,7 +421,17 @@ As the owner, I want to keep using the bot during deploys, so that I never lose 
 
 *PRD: NFR-2, FR-24*
 
-### M5.6 A week of real use
+### M5.6 Claude can read production logs *(dev)*
+As the developer, I want Claude Code to read production logs, so that decisions about what to improve come from real use.
+- [ ] Claude Code reads logs through the Railway CLI, with only the log commands (`railway logs`, `railway o11y query`) allowed without asking
+- [ ] The `Handled message` fields and log levels can be searched in Railway
+- [ ] Median and 95th percentile latency per stage can be worked out from production logs
+- [ ] The README says how to run a log review, and that some warnings contain words from messages
+- [ ] Decide whether Railway's log retention (7 days on Hobby) is enough, or whether the summaries need storing
+
+*PRD: NFR-1, NFR-5*
+
+### M5.7 A week of real use
 As the owner, I want to use the production bot for a week, so that I know it's ready to rely on.
 - [ ] Manual smoke test passes: voice note → reply → *"make that 2"* → *"what have I eaten today?"*
 - [ ] Latency meets NFR-1 on real messages
