@@ -53,7 +53,7 @@ export async function respondToMessage(llm: LlmClient, request: AgentRequest): P
   const foodEntries: FoodEntry[] = [];
   for (const toolCall of llmResponse.toolCalls) {
     if (toolCall.name !== LOG_FOOD_ENTRIES_TOOL.name) throw new AgentError(`Claude called an unknown tool: ${toolCall.name}`);
-    foodEntries.push(...parseLogFoodEntries(toolCall.input, request.today));
+    foodEntries.push(...parseLogFoodEntries(toolCall.input, request));
   }
   return { text: llmResponse.text, foodEntries };
 }
@@ -88,6 +88,9 @@ const logFoodEntriesInput = z.object({
   entries: z
     .array(
       z.object({
+        user_words: z
+          .string()
+          .describe('The exact words of the current message this entry comes from, such as "two bananas"'),
         food_name: z.string().min(1),
         quantity: z.number().positive(),
         unit: z.string().min(1),
@@ -99,15 +102,17 @@ const logFoodEntriesInput = z.object({
           .optional()
           .describe("YYYY-MM-DD; today's log_date unless the user names another day"),
         assumption: z.string().min(1).optional(),
-        calories_per_100g: z.number().nonnegative(),
-        protein_per_100g: z.number().nonnegative(),
-        carbs_per_100g: z.number().nonnegative(),
-        fat_per_100g: z.number().nonnegative(),
-        alcohol_per_100g: z.number().nonnegative(),
+        calories_per_100g: boundedDecimal(),
+        protein_per_100g: boundedDecimal(),
+        carbs_per_100g: boundedDecimal(),
+        fat_per_100g: boundedDecimal(),
+        alcohol_per_100g: boundedDecimal(),
       }),
     )
     .min(1),
 });
+
+type LogFoodEntry = z.infer<typeof logFoodEntriesInput>["entries"][number];
 
 const LOG_FOOD_ENTRIES_TOOL: LlmTool = {
   name: "log_food_entries",
@@ -164,10 +169,10 @@ function botReply({ logged, text }: ExchangeReply): string {
   return lines.join("\n");
 }
 
-function parseLogFoodEntries(input: unknown, today: string): FoodEntry[] {
+function parseLogFoodEntries(input: unknown, { message, today }: AgentRequest): FoodEntry[] {
   const parsed = logFoodEntriesInput.safeParse(input);
   if (!parsed.success) throw new AgentError(`Claude sent invalid log_food_entries input: ${z.prettifyError(parsed.error)}`);
-  return parsed.data.entries.map((entry) => ({
+  return withoutRepeats(parsed.data.entries, message, today).map((entry) => ({
     logDate: entry.log_date ?? today,
     mealType: entry.meal_type,
     foodName: entry.food_name,
@@ -186,8 +191,36 @@ function parseLogFoodEntries(input: unknown, today: string): FoodEntry[] {
   }));
 }
 
+// Haiku sometimes lists one food twice ("a banana" as two bananas), whatever the prompt says. Entries that match are
+// only a mistake when they come from the same words: "a coffee, then a coffee" is two coffees.
+function withoutRepeats(entries: LogFoodEntry[], message: string, today: string): LogFoodEntry[] {
+  const timesKept = new Map<string, number>();
+  return entries.filter((entry) => {
+    const words = entry.user_words.trim().toLowerCase();
+    const key = JSON.stringify([words, entry.food_name.toLowerCase(), entry.meal_type, entry.log_date ?? today]);
+    const kept = timesKept.get(key) ?? 0;
+    if (kept >= Math.max(1, countOccurrences(message.toLowerCase(), words))) return false;
+    timesKept.set(key, kept + 1);
+    return true;
+  });
+}
+
+function countOccurrences(text: string, words: string): number {
+  return words === "" ? 0 : text.split(words).length - 1;
+}
+
+// A string, because strict tool use can't limit a number's digits: Haiku often wrote alcohol_per_100g as
+// 0.0000001000… until it ran out of tokens. It does enforce a string's pattern.
+function boundedDecimal() {
+  return z
+    .string()
+    .regex(/^[0-9]{1,3}(\.[0-9]{1,3})?$/)
+    .transform(Number);
+}
+
 function toolInputSchema(schema: z.ZodObject): LlmTool["inputSchema"] {
   const { $schema: _, ...jsonSchema } = z.toJSONSchema(schema, {
+    io: "input",
     // Zod adds a long leap-year regex to z.iso.date(), which strict tool use would put in the prompt; the "date"
     // format says the same, and Zod still checks the pattern.
     override: ({ jsonSchema }) => {

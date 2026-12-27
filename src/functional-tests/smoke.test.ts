@@ -162,17 +162,18 @@ describe("telegram bot", () => {
             input: {
               entries: [
                 {
+                  user_words: "Cottage cheese 2%",
                   food_name: "Cottage cheese 2%",
                   quantity: 200,
                   unit: "g",
                   grams: 200,
                   grams_stated: true,
                   meal_type: "breakfast",
-                  calories_per_100g: 81,
-                  protein_per_100g: 12,
-                  carbs_per_100g: 4.5,
-                  fat_per_100g: 2,
-                  alcohol_per_100g: 0,
+                  calories_per_100g: "81",
+                  protein_per_100g: "12",
+                  carbs_per_100g: "4.5",
+                  fat_per_100g: "2",
+                  alcohol_per_100g: "0",
                 },
               ],
             },

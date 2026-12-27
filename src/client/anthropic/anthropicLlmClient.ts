@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
+import { transformJSONSchema, type JSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
 import type { LlmEffort } from "../../config/config.js";
 import type { Logger } from "../../logger/logger.js";
 
@@ -117,10 +117,21 @@ async function createMessage(
 }
 
 function strictTool(tool: LlmTool): Anthropic.Tool {
+  const inputSchema = transformJSONSchema(tool.inputSchema);
+  restorePatterns(inputSchema, tool.inputSchema);
   return {
     name: tool.name,
     description: tool.description,
-    input_schema: { ...transformJSONSchema(tool.inputSchema), type: "object" },
+    input_schema: { ...inputSchema, type: "object" },
     strict: true,
   };
+}
+
+// transformJSONSchema moves `pattern` into the description, where it's only a hint, though strict tool use enforces it.
+function restorePatterns(strictSchema: JSONSchema, schema: JSONSchema) {
+  if (schema.pattern !== undefined) strictSchema.pattern = schema.pattern;
+  for (const [name, property] of Object.entries<JSONSchema>(schema.properties ?? {})) {
+    restorePatterns(strictSchema.properties[name], property);
+  }
+  if (schema.items !== undefined) restorePatterns(strictSchema.items, schema.items);
 }

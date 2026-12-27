@@ -47,6 +47,23 @@ describe("anthropicLlmClient", () => {
     });
   });
 
+  it("keeps string patterns in the strict schema, so Claude can't write anything else", async () => {
+    const anthropic = fakeAnthropic(messageResponse());
+    const calories = { type: "string", pattern: "^[0-9]{1,3}$" };
+    const inputSchema = {
+      type: "object" as const,
+      properties: { entries: { type: "array", items: { type: "object", properties: { calories } } } },
+    };
+
+    await createAnthropicLlmClient(config, silentLogger(), anthropic.fetch).complete({
+      ...request,
+      tools: [{ ...tool, inputSchema }],
+    });
+
+    const sent = (await anthropic.requests[0]!.json()) as { tools: { input_schema: typeof inputSchema }[] };
+    expect(sent.tools[0]!.input_schema.properties.entries.items.properties.calories).toMatchObject(calories);
+  });
+
   it("sends no tool_choice when there are no tools", async () => {
     const anthropic = fakeAnthropic(messageResponse());
 

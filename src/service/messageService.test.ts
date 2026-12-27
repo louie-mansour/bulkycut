@@ -290,6 +290,28 @@ describe("messageService", () => {
       ]);
     });
 
+    it("saves an entry once when Claude repeats it for the same words of the message", async () => {
+      const banana = toast({ user_words: "a medium banana", food_name: "Banana" });
+      const messages = messageService({ llmResponse: logFoodEntries(banana, banana) });
+      await messages.service.handleIncomingMessage(incoming({ input: text("Had a medium banana") }));
+      expect(messages.foodEntryCreateCalls.flat()).toHaveLength(1);
+    });
+
+    it.each([
+      ["different words", "a coffee and another coffee later", { user_words: "a coffee" }, { user_words: "another coffee later" }],
+      ["words the message repeats", "A coffee, then a coffee", { user_words: "a coffee" }, { user_words: "a coffee" }],
+      ["another meal", "a coffee at breakfast and lunch", { meal_type: "breakfast" }, { meal_type: "lunch" }],
+      ["another day", "a coffee yesterday and today", { log_date: "2026-12-20" }, { log_date: "2026-12-21" }],
+      ["another food", "coffee with milk", { food_name: "Coffee" }, { food_name: "Milk" }],
+    ])("saves both of two similar entries for %s", async (_, message, first, second) => {
+      const coffee = { user_words: message, food_name: "Coffee" };
+      const messages = messageService({
+        llmResponse: logFoodEntries(toast({ ...coffee, ...first }), toast({ ...coffee, ...second })),
+      });
+      await messages.service.handleIncomingMessage(incoming({ input: text(message) }));
+      expect(messages.foodEntryCreateCalls.flat()).toHaveLength(2);
+    });
+
     it("includes entries from earlier messages in the day's entries", async () => {
       const messages = messageService({ llmResponse: logFoodEntries(cottageCheese()) });
       await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 1 }));
@@ -583,6 +605,7 @@ function logFoodEntries(...entries: Record<string, unknown>[]): LlmResponse {
 
 function toast(overrides: Record<string, unknown> = {}) {
   return {
+    user_words: "two slices of toast",
     food_name: "Whole-wheat toast",
     quantity: 2,
     unit: "slices",
@@ -590,28 +613,29 @@ function toast(overrides: Record<string, unknown> = {}) {
     grams_stated: false,
     meal_type: "breakfast",
     assumption: "Assumed whole-wheat bread.",
-    calories_per_100g: 250,
-    protein_per_100g: 12.5,
-    carbs_per_100g: 43.75,
-    fat_per_100g: 3.125,
-    alcohol_per_100g: 0,
+    calories_per_100g: "250",
+    protein_per_100g: "12.5",
+    carbs_per_100g: "43.75",
+    fat_per_100g: "3.125",
+    alcohol_per_100g: "0",
     ...overrides,
   };
 }
 
 function cottageCheese() {
   return {
+    user_words: "200 g of cottage cheese",
     food_name: "Cottage cheese 2%",
     quantity: 200,
     unit: "g",
     grams: 200,
     grams_stated: true,
     meal_type: "breakfast",
-    calories_per_100g: 81,
-    protein_per_100g: 12,
-    carbs_per_100g: 4.5,
-    fat_per_100g: 2,
-    alcohol_per_100g: 0,
+    calories_per_100g: "81",
+    protein_per_100g: "12",
+    carbs_per_100g: "4.5",
+    fat_per_100g: "2",
+    alcohol_per_100g: "0",
   };
 }
 
