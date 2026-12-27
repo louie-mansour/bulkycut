@@ -4,6 +4,7 @@ import type { Logger } from "../logger/logger.js";
 import type { FoodEntry } from "../model/foodEntry.js";
 import { previousDate } from "../model/logDate.js";
 import { MEAL_TYPES, mealTypeAt } from "../model/mealType.js";
+import { caloriesMatchMacros } from "../model/nutrition.js";
 
 export type AgentRequest = {
   message: string;
@@ -47,7 +48,8 @@ export type AgentOptions = {
 };
 
 // About once in a few hundred messages, Haiku logs one of several foods and stops, whatever the prompt says, and claims
-// it left nothing out if asked. The check can be wrong, so the first answer stands unless the second logs more.
+// it left nothing out if asked. It also occasionally gives calories far from what its own macros add up to (a Big Mac at
+// 120 kcal per 100 g). Both checks can be wrong, so the first answer stands unless the second is better.
 export async function respondToMessage(
   llm: LlmClient,
   request: AgentRequest,
@@ -55,12 +57,22 @@ export async function respondToMessage(
   { retryLeftOutFoods }: AgentOptions,
 ): Promise<AgentResponse> {
   const { response, unloggedWords } = await askForValidAnswer(llm, request, logger);
-  if (!retryLeftOutFoods || unloggedWords.length === 0) return response;
+  const mayHaveLeftOutFood = retryLeftOutFoods && unloggedWords.length > 0;
+  const mismatched = entriesWithMismatchedCalories(response);
+  if (!mayHaveLeftOutFood && mismatched.length === 0) return response;
 
-  logger.warn({ unloggedWords }, "Claude may have left out a food, so asking again");
+  if (mayHaveLeftOutFood) logger.warn({ unloggedWords }, "Claude may have left out a food, so asking again");
+  if (mismatched.length > 0) {
+    const foods = mismatched.map(({ foodName, per100g }) => ({ foodName, per100g }));
+    logger.warn({ foods }, "Claude's calories don't match its macros, so asking again");
+  }
   try {
     const { response: secondResponse } = await askAgent(llm, request);
-    return secondResponse.foodEntries.length > response.foodEntries.length ? secondResponse : response;
+    const addedFoods = secondResponse.foodEntries.length - response.foodEntries.length;
+    const logsLeftOutFood = mayHaveLeftOutFood && addedFoods > 0;
+    const correctsCalories =
+      addedFoods === 0 && entriesWithMismatchedCalories(secondResponse).length < mismatched.length;
+    return logsLeftOutFood || correctsCalories ? secondResponse : response;
   } catch (err) {
     if (!(err instanceof AgentError || err instanceof LlmError)) throw err;
     logger.warn({ err }, "Asking again failed, so keeping the first answer");
@@ -98,14 +110,14 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
     tools: [LOG_FOOD_ENTRIES_TOOL],
   });
 
-  const { message, today } = request;
+  const { message } = request;
   const entries: LogFoodEntry[] = [];
   for (const toolCall of llmResponse.toolCalls) {
     if (toolCall.name !== LOG_FOOD_ENTRIES_TOOL.name) throw new AgentError(`Claude called an unknown tool: ${toolCall.name}`);
-    entries.push(...withoutRepeats(parseLogFoodEntries(toolCall.input), message, today));
+    entries.push(...withoutRepeats(parseLogFoodEntries(toolCall.input), message));
   }
   return {
-    response: { text: llmResponse.text, foodEntries: entries.map((entry) => foodEntryFrom(entry, today)) },
+    response: { text: llmResponse.text, foodEntries: entries.map(foodEntryFrom) },
     unloggedWords: findUnloggedWords(entries, message),
   };
 }
@@ -146,10 +158,8 @@ const logFoodEntriesInput = z.object({
         grams: z.number().positive(),
         grams_stated: z.boolean().describe("true only when the user stated the weight in grams"),
         meal_type: z.enum(MEAL_TYPES),
-        log_date: z.iso
-          .date()
-          .optional()
-          .describe("YYYY-MM-DD; today's log_date unless the user names another day"),
+        // Required, because Haiku left an optional log_date out even for "last night", which then counted as today.
+        log_date: z.iso.date().describe("YYYY-MM-DD; today's log_date unless the user names another day"),
         assumption: z.string().min(1).optional(),
         calories_per_100g: boundedDecimal(),
         protein_per_100g: boundedDecimal(),
@@ -224,9 +234,9 @@ function parseLogFoodEntries(input: unknown): LogFoodEntry[] {
   return parsed.data.entries;
 }
 
-function foodEntryFrom(entry: LogFoodEntry, today: string): FoodEntry {
+function foodEntryFrom(entry: LogFoodEntry): FoodEntry {
   return {
-    logDate: entry.log_date ?? today,
+    logDate: entry.log_date,
     mealType: entry.meal_type,
     foodName: entry.food_name,
     quantity: entry.quantity,
@@ -246,16 +256,20 @@ function foodEntryFrom(entry: LogFoodEntry, today: string): FoodEntry {
 
 // Haiku sometimes lists one food twice ("a banana" as two bananas), whatever the prompt says. Entries that match are
 // only a mistake when they come from the same words: "a coffee, then a coffee" is two coffees.
-function withoutRepeats(entries: LogFoodEntry[], message: string, today: string): LogFoodEntry[] {
+function withoutRepeats(entries: LogFoodEntry[], message: string): LogFoodEntry[] {
   const timesKept = new Map<string, number>();
   return entries.filter((entry) => {
     const words = entry.user_words.trim().toLowerCase();
-    const key = JSON.stringify([words, entry.food_name.toLowerCase(), entry.meal_type, entry.log_date ?? today]);
+    const key = JSON.stringify([words, entry.food_name.toLowerCase(), entry.meal_type, entry.log_date]);
     const kept = timesKept.get(key) ?? 0;
     if (kept >= Math.max(1, countOccurrences(message.toLowerCase(), words))) return false;
     timesKept.set(key, kept + 1);
     return true;
   });
+}
+
+function entriesWithMismatchedCalories({ foodEntries }: AgentResponse): FoodEntry[] {
+  return foodEntries.filter((entry) => !caloriesMatchMacros(entry.per100g));
 }
 
 // Only checked for a single entry: whenever Haiku left foods out, it had stopped after the first one it logged.

@@ -7,6 +7,11 @@ export type EvaluationCase = {
 
 export type ExpectedItem = {
   food: UsdaFood;
+  // Other USDA foods the message fits equally well; the closest to the agent's answer is used. Only for a message that
+  // really is ambiguous, never to excuse a wrong answer.
+  alternatives?: UsdaFood[];
+  // Defaults to today.
+  day?: "yesterday";
   grams: number;
   // Matches the food_name the agent gives this item.
   name: RegExp;
@@ -105,7 +110,13 @@ export const EVALUATION_CASES: EvaluationCase[] = [
   {
     message: "150g canned tuna in water, drained, mixed with a tablespoon of mayo",
     expected: [
-      { food: USDA_FOODS.cannedTuna, grams: 150, name: /tuna/i },
+      {
+        food: USDA_FOODS.cannedTuna,
+        // The message doesn't say light or white, or salted or not.
+        alternatives: [USDA_FOODS.cannedTunaWithoutSalt, USDA_FOODS.cannedWhiteTuna],
+        grams: 150,
+        name: /tuna/i,
+      },
       { food: USDA_FOODS.mayonnaise, grams: 13.8, name: /mayo/i },
     ],
   },
@@ -130,12 +141,19 @@ export const EVALUATION_CASES: EvaluationCase[] = [
   {
     message: "last night I had a 150g 80/20 beef burger patty with a 1 oz slice of cheddar, no bun",
     expected: [
-      { food: USDA_FOODS.burgerPatty, grams: 150, name: /beef|burger|patty/i },
-      { food: USDA_FOODS.cheddar, grams: 28, name: /cheddar/i },
+      { food: USDA_FOODS.burgerPatty, day: "yesterday", grams: 150, name: /beef|burger|patty/i },
+      { food: USDA_FOODS.cheddar, day: "yesterday", grams: 28, name: /cheddar/i },
     ],
   },
   {
     message: "drank 2 cans of regular beer",
     expected: [{ food: USDA_FOODS.beer, grams: 2 * 356, name: /beer|lager/i }],
+  },
+  {
+    message: "a coffee yesterday and today",
+    expected: [
+      { food: USDA_FOODS.coffee, day: "yesterday", grams: 237, name: /coffee/i },
+      { food: USDA_FOODS.coffee, grams: 237, name: /coffee/i },
+    ],
   },
 ];

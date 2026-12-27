@@ -81,6 +81,7 @@ function logCottageCheese(): LlmResponse {
               grams: 200,
               grams_stated: true,
               meal_type: "breakfast",
+              log_date: "2026-12-21",
               calories_per_100g: "81",
               protein_per_100g: "12",
               carbs_per_100g: "4.5",

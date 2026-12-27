@@ -19,6 +19,7 @@ import {
 // Fixed, so every run sends the same prompts.
 const SENT_AT = new Date("2026-12-21T12:30:00Z");
 const TIME_ZONE = "UTC";
+const TODAY = logDateOf(SENT_AT, TIME_ZONE);
 const CONCURRENT_CALLS = 4;
 
 const config = loadConfig();
@@ -53,14 +54,14 @@ async function evaluate(llm: LlmClient, { message, expected }: EvaluationCase): 
       message,
       sentAt: SENT_AT,
       timeZone: TIME_ZONE,
-      today: logDateOf(SENT_AT, TIME_ZONE),
+      today: TODAY,
       todayEntries: [],
       recentExchanges: [],
     };
     const { foodEntries } = await respondToMessage(llm, request, logger, {
       retryLeftOutFoods: config.retryLeftOutFoods,
     });
-    return { type: "scored", score: scoreCase(expected, foodEntries) };
+    return { type: "scored", score: scoreCase(expected, foodEntries, TODAY) };
   } catch (err) {
     if (err instanceof AgentError) return { type: "malformedToolCall", message: err.message };
     if (err instanceof LlmError) return { type: "callFailed", message: err.message };
@@ -74,28 +75,35 @@ function describeResult(result: CaseResult): string {
   return describeScore(result.score);
 }
 
-function describeScore({ items, unexpected, expected, actual, caloriesWithinTolerance }: CaseScore): string {
+function describeScore(score: CaseScore): string {
+  const { items, unexpected, expected, actual, caloriesWithinTolerance, logDatesCorrect } = score;
   return [
     ...items.map(describeItem),
     ...unexpected.map((entry) => `   + unexpected: ${entry.foodName}, ${Math.round(entry.grams)} g`),
+    ...(logDatesCorrect ? [] : [`   ✗ log dates: ${describeLogDates(items)}`]),
     `   ${mark(caloriesWithinTolerance)} total: ${formatNutrition(actual)}`,
     `     USDA:  ${formatNutrition(expected)} (calories ${formatDifference(actual.calories, expected.calories)})`,
   ].join("\n");
 }
 
-function describeItem({ expected, entry }: ScoredItem): string {
-  if (!entry) return `   ✗ not found: ${expected.food.description}`;
+function describeLogDates(items: ScoredItem[]): string {
+  return items.map(({ entry, logDate }) => `${entry?.logDate ?? "none"} vs ${logDate}`).join(", ");
+}
+
+function describeItem({ expected, food, entry }: ScoredItem): string {
+  if (!entry) return `   ✗ not found: ${food.description}`;
   const grams = `${Math.round(entry.grams)} g vs ${Math.round(expected.grams)} g`;
-  const { calories } = expected.food.per100g;
+  const { calories } = food.per100g;
   return `   ✓ ${entry.foodName}: ${grams}, ${Math.round(entry.per100g.calories)} vs ${Math.round(calories)} kcal/100 g (${formatDifference(entry.per100g.calories, calories)})`;
 }
 
 function describeSummary(summary: Summary): string {
-  const { total, itemsFound, caloriesWithinTolerance, malformedToolCalls, failedCalls, drift } = summary;
+  const { total, itemsFound, caloriesWithinTolerance, logDatesCorrect, malformedToolCalls, failedCalls, drift } = summary;
   const tolerance = `±${CALORIE_TOLERANCE * 100}%`;
   const lines = [
     `${mark(itemsFound / total >= ITEMS_FOUND_TARGET)} All items found: ${formatShare(itemsFound, total)} of messages (target ≥${ITEMS_FOUND_TARGET * 100}%)`,
     `${mark(caloriesWithinTolerance === total)} Calories within ${tolerance}: ${formatShare(caloriesWithinTolerance, total)} of messages (target 100%)`,
+    `${mark(logDatesCorrect === total)} Log dates correct: ${formatShare(logDatesCorrect, total)} of messages (target 100%)`,
     `${mark(malformedToolCalls === 0)} Malformed tool calls: ${malformedToolCalls} (target 0)`,
   ];
   if (failedCalls > 0) lines.push(`✗ Failed Claude calls: ${failedCalls}`);

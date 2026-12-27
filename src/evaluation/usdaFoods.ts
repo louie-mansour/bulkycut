@@ -138,6 +138,16 @@ export const USDA_FOODS = {
     description: "Fish, tuna, light, canned in water, drained solids",
     per100g: { calories: 86, proteinG: 19.4, carbsG: 0, fatG: 0.96, alcoholG: 0 },
   },
+  cannedTunaWithoutSalt: {
+    fdcId: 171986,
+    description: "Fish, tuna, light, canned in water, without salt, drained solids",
+    per100g: { calories: 116, proteinG: 25.5, carbsG: 0, fatG: 0.82, alcoholG: 0 },
+  },
+  cannedWhiteTuna: {
+    fdcId: 175158,
+    description: "Fish, tuna, white, canned in water, drained solids",
+    per100g: { calories: 128, proteinG: 23.6, carbsG: 0, fatG: 2.97, alcoholG: 0 },
+  },
   mayonnaise: {
     fdcId: 171009,
     description: "Salad dressing, mayonnaise, regular",
@@ -182,5 +192,10 @@ export const USDA_FOODS = {
     fdcId: 168746,
     description: "Alcoholic beverage, beer, regular, all",
     per100g: { calories: 43, proteinG: 0.46, carbsG: 3.55, fatG: 0, alcoholG: 3.9 },
+  },
+  coffee: {
+    fdcId: 171890,
+    description: "Beverages, coffee, brewed, prepared with tap water",
+    per100g: { calories: 1, proteinG: 0.12, carbsG: 0, fatG: 0.02, alcoholG: 0 },
   },
 } satisfies Record<string, UsdaFood>;

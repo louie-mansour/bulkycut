@@ -169,6 +169,7 @@ describe("telegram bot", () => {
                   grams: 200,
                   grams_stated: true,
                   meal_type: "breakfast",
+                  log_date: "2026-12-21",
                   calories_per_100g: "81",
                   protein_per_100g: "12",
                   carbs_per_100g: "4.5",
@@ -182,7 +183,8 @@ describe("telegram bot", () => {
       },
     });
 
-    await bot.handleUpdate(textMessage(OWNER_ID, "200 g cottage cheese"));
+    const sentAt = new Date("2026-12-21T08:14:00Z");
+    await bot.handleUpdate(textMessage(OWNER_ID, "200 g cottage cheese", { sentAt }));
 
     expect(calls).toEqual([
       {

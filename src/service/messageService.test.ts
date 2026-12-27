@@ -234,11 +234,14 @@ describe("messageService", () => {
       expect(messages.foodEntryCreateCalls[0]![0]!.logDate).toBe("2026-12-20");
     });
 
-    it("defaults log_date to today, with the 3 am rollover in the default timezone", async () => {
-      const messages = messageService({ llmResponse: logFoodEntries(toast()), defaultTimeZone: "America/Toronto" });
-      // 01:00 in Toronto on 22 Dec still counts as 21 Dec.
-      await messages.service.handleIncomingMessage(incoming({ sentAt: new Date("2026-12-22T06:00:00Z") }));
-      expect(messages.foodEntryCreateCalls[0]![0]!.logDate).toBe("2026-12-21");
+    it("asks Claude again when log_date is missing, rather than assuming today", async () => {
+      const messages = messageService({
+        earlierLlmResponses: [logFoodEntries(toast({ log_date: undefined }))],
+        llmResponse: logFoodEntries(toast({ log_date: "2026-12-20" })),
+      });
+      await messages.service.handleIncomingMessage(incoming({ input: text("two slices of toast last night") }));
+      expect(messages.foodEntryCreateCalls.flat().map((entry) => entry.logDate)).toEqual(["2026-12-20"]);
+      expect(messages.completeCalls).toHaveLength(2);
     });
 
     it("replies with the logged entries in the agent's order, today's log_date and the agent's text", async () => {
@@ -372,6 +375,39 @@ describe("messageService", () => {
         const messages = messageService({ llmResponse: logFoodEntries(toast()), retryLeftOutFoods: false });
         await messages.service.handleIncomingMessage(message);
         expect(messages.completeCalls).toHaveLength(1);
+      });
+    });
+
+    describe("when an entry's calories don't match its macros", () => {
+      const message = incoming({ input: text("two slices of toast") });
+      const mismatched = toast({ calories_per_100g: "120" });
+
+      it("asks again and saves only the second answer when its calories match", async () => {
+        const messages = messageService({
+          earlierLlmResponses: [logFoodEntries(mismatched)],
+          llmResponse: logFoodEntries(toast()),
+          retryLeftOutFoods: false,
+        });
+        expect(await messages.service.handleIncomingMessage(message)).toMatchObject({
+          type: "foodLogged",
+          logged: [{ calories: 160 }],
+        });
+        expect(messages.foodEntryCreateCalls.flat()).toHaveLength(1);
+        expect(messages.completeCalls).toHaveLength(2);
+      });
+
+      it.each([
+        ["doesn't match either", logFoodEntries(toast({ calories_per_100g: "100" }))],
+        ["logs another number of foods", logFoodEntries(toast(), cottageCheese())],
+        ["is malformed", logFoodEntries(toast({ grams: -5 }))],
+        ["is a question", { text: "Which bread?", toolCalls: [] }],
+      ])("keeps the first answer when the second %s", async (_, second) => {
+        const messages = messageService({ earlierLlmResponses: [logFoodEntries(mismatched)], llmResponse: second });
+        expect(await messages.service.handleIncomingMessage(message)).toMatchObject({
+          type: "foodLogged",
+          logged: [{ calories: 76.8 }],
+        });
+        expect(messages.completeCalls).toHaveLength(2);
       });
     });
 
@@ -683,6 +719,7 @@ function toast(overrides: Record<string, unknown> = {}) {
     grams: 64,
     grams_stated: false,
     meal_type: "breakfast",
+    log_date: "2026-12-21",
     assumption: "Assumed whole-wheat bread.",
     calories_per_100g: "250",
     protein_per_100g: "12.5",
@@ -702,6 +739,7 @@ function cottageCheese() {
     grams: 200,
     grams_stated: true,
     meal_type: "breakfast",
+    log_date: "2026-12-21",
     calories_per_100g: "81",
     protein_per_100g: "12",
     carbs_per_100g: "4.5",

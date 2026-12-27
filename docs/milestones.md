@@ -160,8 +160,9 @@ As the developer, I want the problems `make eval` exposed fixed, so that message
 - [x] Claude calls no longer fail on the 10 s timeout (`REQUEST_TIMEOUT_MS` in `anthropicLlmClient.ts`): about one of the 20 messages per run does, and nothing is logged. Cause: Haiku writing endless digits in `alcohol_per_100g`, so the per-100 g values are now strings with a digit limit
 - [x] Malformed `log_food_entries` calls no longer lose the message: the agent asks Claude once more. Two forms seen, despite strict tool use: `entries` sent as a string instead of an array ("a cup of 2% cottage cheese"), and an extra filler entry with quantity 0 ("two bananas")
 - [x] Every food in a message is logged: rarely, Haiku logs one food and leaves out the rest, such as the toast in "half an avocado on a slice of white toast". When a single entry doesn't account for the whole message, the agent asks Claude once more. The prompt also says foods eaten together are separate entries, since "smashed avocado on sourdough" was usually logged as one
-- [ ] "a coffee yesterday and today" logs one coffee on each day; sometimes both land on today. The evaluation set checks `log_date`, with a case for this
-- [ ] The canned tuna reference is confirmed or replaced: Haiku says about 116 kcal per 100 g, the USDA entry used (173709, light, in water, drained) says 86, so the message is about 20% over
+- [x] "a coffee yesterday and today" logs one coffee on each day. The evaluation set checks `log_date`, with a case for this. Cause: `log_date` was optional, and Haiku left it out even for "last night", so everything landed on today; it's now required
+- [x] The canned tuna reference is confirmed or replaced: the message doesn't say light or white, or salted or not, and USDA's entries for those run from 86 to 128 kcal per 100 g (173709, 171986, 175158), so the closest one is used. Haiku's 116 matches 171986
+- [x] Calories far from what the food's own macros add up to, such as a Big Mac at 120 kcal per 100 g, make the agent ask Claude once more
 - [ ] `make eval` meets every target in 3 runs in a row
 
 *PRD: §11, §9.2, NFR-1, NFR-2*

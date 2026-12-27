@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Nutrition, scaleToPortion, sumNutrition } from "./nutrition.js";
+import { caloriesMatchMacros, type Nutrition, scaleToPortion, sumNutrition } from "./nutrition.js";
 
 describe("scaleToPortion", () => {
   it("scales every per-100 g value by grams ÷ 100", () => {
@@ -63,6 +63,25 @@ describe("sumNutrition", () => {
 
   it("is zero for no portions", () => {
     expect(sumNutrition([])).toEqual({ calories: 0, proteinG: 0, carbsG: 0, fatG: 0, alcoholG: 0 });
+  });
+});
+
+describe("caloriesMatchMacros", () => {
+  it.each([
+    ["a Big Mac", { calories: 257, proteinG: 11.8, carbsG: 20.1, fatG: 15, alcoholG: 0 }],
+    ["red wine, mostly alcohol", { calories: 85, proteinG: 0.07, carbsG: 2.61, fatG: 0, alcoholG: 10.6 }],
+    ["almonds, high in fibre", { calories: 579, proteinG: 21.2, carbsG: 21.6, fatG: 49.9, alcoholG: 0 }],
+    ["broccoli, low in calories", { calories: 35, proteinG: 2.38, carbsG: 7.18, fatG: 0.41, alcoholG: 0 }],
+    ["black coffee", { calories: 1, proteinG: 0.12, carbsG: 0, fatG: 0.02, alcoholG: 0 }],
+  ])("accepts %s", (_, per100g) => {
+    expect(caloriesMatchMacros(per100g)).toBe(true);
+  });
+
+  it.each([
+    ["half", 120],
+    ["double", 520],
+  ])("rejects a Big Mac with %s its calories", (_, calories) => {
+    expect(caloriesMatchMacros({ calories, proteinG: 11.8, carbsG: 20.1, fatG: 15, alcoholG: 0 })).toBe(false);
   });
 });
 

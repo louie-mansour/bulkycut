@@ -2,34 +2,36 @@ import { describe, expect, it } from "vitest";
 import type { FoodEntry } from "../model/foodEntry.js";
 import type { ExpectedItem } from "./evaluationCases.js";
 import { scoreCase, summarize, type CaseResult } from "./scoring.js";
+import type { UsdaFood } from "./usdaFoods.js";
 
 describe("scoreCase", () => {
   it("pairs each expected item with the entry whose name matches, in any order", () => {
     const [toast, egg] = [entry({ foodName: "Toast" }), entry({ foodName: "Boiled eggs" })];
-    const score = scoreCase([item({ name: /egg/i }), item({ name: /toast/i })], [toast, egg]);
+    const score = scoreCase([item({ name: /egg/i }), item({ name: /toast/i })], [toast, egg], TODAY);
     expect(score.items.map((scored) => scored.entry)).toEqual([egg, toast]);
     expect(score.allItemsFound).toBe(true);
   });
 
   it("uses an entry for only one expected item", () => {
-    const score = scoreCase([item({ name: /oat/i }), item({ name: /milk/i })], [entry({ foodName: "Oats with milk" })]);
+    const oatsWithMilk = entry({ foodName: "Oats with milk" });
+    const score = scoreCase([item({ name: /oat/i }), item({ name: /milk/i })], [oatsWithMilk], TODAY);
     expect(score.allItemsFound).toBe(false);
   });
 
   it("finds every item when an entry matches more than one", () => {
     const [both, onlyButter] = [entry({ foodName: "Buttered toast" }), entry({ foodName: "Butter" })];
-    const score = scoreCase([item({ name: /butter/i }), item({ name: /toast/i })], [both, onlyButter]);
+    const score = scoreCase([item({ name: /butter/i }), item({ name: /toast/i })], [both, onlyButter], TODAY);
     expect(score.items.map((scored) => scored.entry)).toEqual([onlyButter, both]);
   });
 
   it("keeps the items it did find when another is missing", () => {
     const egg = entry({ foodName: "Egg" });
-    const score = scoreCase([item({ name: /toast/i }), item({ name: /egg/i })], [egg]);
+    const score = scoreCase([item({ name: /toast/i }), item({ name: /egg/i })], [egg], TODAY);
     expect(score.items.map((scored) => scored.entry)).toEqual([undefined, egg]);
   });
 
   it("counts the calories of entries that weren't expected", () => {
-    const score = scoreCase([item()], [entry(), entry({ foodName: "Butter" })]);
+    const score = scoreCase([item()], [entry(), entry({ foodName: "Butter" })], TODAY);
     expect(score.unexpected.map((unexpected) => unexpected.foodName)).toEqual(["Butter"]);
     expect(score.actual.calories).toBe(200);
     expect(score.caloriesWithinTolerance).toBe(false);
@@ -41,7 +43,46 @@ describe("scoreCase", () => {
     [84, false],
     [116, false],
   ])("scores %i kcal against an expected 100 as within tolerance: %s", (grams, within) => {
-    expect(scoreCase([item()], [entry({ grams })]).caloriesWithinTolerance).toBe(within);
+    expect(scoreCase([item()], [entry({ grams })], TODAY).caloriesWithinTolerance).toBe(within);
+  });
+
+  it("allows 10 kcal of error when the percentage would be less", () => {
+    const coffee = item({ food: food(1), name: /coffee/i });
+    const entryWith = (calories: number) => entry({ foodName: "Coffee", per100g: { ...EGG_PER_100G, calories } });
+    expect(scoreCase([coffee], [entryWith(11)], TODAY).caloriesWithinTolerance).toBe(true);
+    expect(scoreCase([coffee], [entryWith(12)], TODAY).caloriesWithinTolerance).toBe(false);
+  });
+
+  it.each([
+    [90, 86],
+    [116, 116],
+    [140, 128],
+  ])("scores an entry of %i kcal/100 g against the closest alternative, %i", (calories, closest) => {
+    const tuna = item({ food: food(86), alternatives: [food(116), food(128)] });
+    const score = scoreCase([tuna], [entry({ per100g: { ...EGG_PER_100G, calories } })], TODAY);
+    expect(score.expected.calories).toBe(closest);
+  });
+
+  describe("log dates", () => {
+    const coffees = [item({ day: "yesterday" }), item()];
+
+    it("accepts entries on the expected days, in any order", () => {
+      const score = scoreCase(coffees, [entry(), entry({ logDate: YESTERDAY })], TODAY);
+      expect(score.logDatesCorrect).toBe(true);
+    });
+
+    it("rejects two entries on the same day", () => {
+      expect(scoreCase(coffees, [entry(), entry()], TODAY).logDatesCorrect).toBe(false);
+    });
+
+    it("rejects a day with no entry, even when the other day is right", () => {
+      expect(scoreCase(coffees, [entry()], TODAY).logDatesCorrect).toBe(false);
+    });
+
+    it("leaves a missing item on a day that has another entry to the items-found target", () => {
+      const score = scoreCase([item(), item({ name: /toast/i })], [entry()], TODAY);
+      expect(score).toMatchObject({ allItemsFound: false, logDatesCorrect: true });
+    });
   });
 });
 
@@ -61,6 +102,11 @@ describe("summarize", () => {
 
   it("fails when any message's calories are out of tolerance", () => {
     expect(summarize([scored([entry()]), scored([entry({ grams: 200 })])]).passed).toBe(false);
+  });
+
+  it("fails when any message is logged on the wrong day", () => {
+    const summary = summarize([scored([entry()]), scored([entry({ logDate: YESTERDAY })])]);
+    expect(summary).toMatchObject({ caloriesWithinTolerance: 2, logDatesCorrect: 1, passed: false });
   });
 
   it("fails on a malformed tool call or a failed call, counting them apart", () => {
@@ -87,19 +133,31 @@ describe("summarize", () => {
   it("has no drift when nothing was found", () => {
     expect(summarize([scored([])]).drift).toBeUndefined();
   });
+
+  it("leaves foods with almost no calories out of the drift", () => {
+    const score = scoreCase([item({ food: food(1) })], [entry()], TODAY);
+    expect(summarize([{ type: "scored", score }]).drift).toBeUndefined();
+  });
 });
 
+const TODAY = "2026-12-21";
+const YESTERDAY = "2026-12-20";
+
 function scored(entries: FoodEntry[]): CaseResult {
-  return { type: "scored", score: scoreCase([item()], entries) };
+  return { type: "scored", score: scoreCase([item()], entries, TODAY) };
 }
 
 function item(overrides: Partial<ExpectedItem> = {}): ExpectedItem {
-  return { food: { fdcId: 1, description: "Egg", per100g: EGG_PER_100G }, grams: 100, name: /egg/i, ...overrides };
+  return { food: food(EGG_PER_100G.calories), grams: 100, name: /egg/i, ...overrides };
+}
+
+function food(calories: number): UsdaFood {
+  return { fdcId: calories, description: "Egg", per100g: { ...EGG_PER_100G, calories } };
 }
 
 function entry(overrides: Partial<FoodEntry> = {}): FoodEntry {
   return {
-    logDate: "2026-12-21",
+    logDate: TODAY,
     mealType: "lunch",
     foodName: "Egg",
     quantity: 1,

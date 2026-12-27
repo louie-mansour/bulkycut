@@ -30,3 +30,9 @@ export function sumNutrition(portions: Nutrition[]): Nutrition {
     { calories: 0, proteinG: 0, carbsG: 0, fatG: 0, alcoholG: 0 },
   );
 }
+
+// Loose, because 4 kcal per gram of carbs overstates foods high in fibre, and low-calorie foods are mostly rounding.
+export function caloriesMatchMacros({ calories, proteinG, carbsG, fatG, alcoholG }: Nutrition): boolean {
+  const fromMacros = 4 * proteinG + 4 * carbsG + 9 * fatG + 7 * alcoholG;
+  return Math.abs(calories - fromMacros) <= Math.max(20, 0.25 * Math.max(calories, fromMacros));
+}
