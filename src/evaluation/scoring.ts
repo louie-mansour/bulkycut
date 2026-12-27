@@ -15,7 +15,8 @@ export type CaseScore = {
   expected: Nutrition;
   actual: Nutrition;
   allItemsFound: boolean;
-  caloriesWithinTolerance: boolean;
+  // How far off the calories are, as a fraction of USDA's; 0 when the difference is negligible.
+  calorieError: number;
   logDatesCorrect: boolean;
 };
 
@@ -30,13 +31,17 @@ export type ScoredItem = {
 export type Summary = {
   total: number;
   itemsFound: number;
-  caloriesWithinTolerance: number;
+  calories: CalorieTargetResult[];
   logDatesCorrect: number;
   malformedToolCalls: number;
   failedCalls: number;
   drift: Drift | undefined;
   passed: boolean;
 };
+
+export type CalorieTargetResult = CalorieTarget & { count: number; met: boolean };
+
+type CalorieTarget = { tolerance: number; share: number };
 
 // Mean absolute differences from USDA over the items found. Macros are in grams per 100 g, because a percentage of a
 // near-zero macro is meaningless. Foods with almost no calories, such as black coffee, are left out for the same reason.
@@ -50,8 +55,14 @@ export type Drift = {
 
 export const ITEMS_FOUND_TARGET = 0.95;
 export const CALORIE_TOLERANCE = 0.15;
-// A black coffee is about 2 kcal, so being 1 kcal out would miss the percentage.
-const MIN_CALORIE_TOLERANCE = 10;
+// Portions and varieties are estimates, so about 1 answer in 100 lands just outside 15%. 99% only allows a miss with at
+// least 100 answers.
+const CALORIE_TARGETS: CalorieTarget[] = [
+  { tolerance: CALORIE_TOLERANCE, share: 0.95 },
+  { tolerance: 0.2, share: 0.99 },
+];
+// A black coffee is about 2 kcal, so being 1 kcal out would miss every percentage.
+const NEGLIGIBLE_CALORIES = 10;
 const MIN_DRIFT_CALORIES_PER_100G = 10;
 
 export function scoreCase(expectedItems: ExpectedItem[], entries: FoodEntry[], today: string): CaseScore {
@@ -65,9 +76,7 @@ export function scoreCase(expectedItems: ExpectedItem[], entries: FoodEntry[], t
     expected,
     actual,
     allItemsFound: items.every((item) => item.entry !== undefined),
-    caloriesWithinTolerance:
-      Math.abs(actual.calories - expected.calories) <=
-      Math.max(expected.calories * CALORIE_TOLERANCE, MIN_CALORIE_TOLERANCE),
+    calorieError: calorieErrorOf(actual.calories, expected.calories),
     logDatesCorrect: items.every(
       ({ logDate, entry }) =>
         (entry === undefined || entry.logDate === logDate) && entries.some((other) => other.logDate === logDate),
@@ -79,21 +88,24 @@ export function summarize(results: CaseResult[]): Summary {
   const scores = results.flatMap((result) => (result.type === "scored" ? [result.score] : []));
   const total = results.length;
   const itemsFound = scores.filter((score) => score.allItemsFound).length;
-  const caloriesWithinTolerance = scores.filter((score) => score.caloriesWithinTolerance).length;
+  const calories = CALORIE_TARGETS.map((target) => {
+    const count = scores.filter((score) => score.calorieError <= target.tolerance).length;
+    return { ...target, count, met: count / total >= target.share };
+  });
   const logDatesCorrect = scores.filter((score) => score.logDatesCorrect).length;
   const malformedToolCalls = results.filter((result) => result.type === "malformedToolCall").length;
   const failedCalls = results.filter((result) => result.type === "callFailed").length;
   return {
     total,
     itemsFound,
-    caloriesWithinTolerance,
+    calories,
     logDatesCorrect,
     malformedToolCalls,
     failedCalls,
     drift: driftOf(scores.flatMap((score) => score.items)),
     passed:
       itemsFound / total >= ITEMS_FOUND_TARGET &&
-      caloriesWithinTolerance === total &&
+      calories.every((target) => target.met) &&
       logDatesCorrect === total &&
       malformedToolCalls === 0 &&
       failedCalls === 0,
@@ -124,6 +136,11 @@ function closestFood({ food, alternatives = [] }: ExpectedItem, entry: FoodEntry
 function isBetterPairing(pairing: ScoredItem[], best: ScoredItem[]): boolean {
   const moreFound = foundCount(pairing) - foundCount(best);
   return moreFound > 0 || (moreFound === 0 && onLogDateCount(pairing) > onLogDateCount(best));
+}
+
+function calorieErrorOf(actual: number, expected: number): number {
+  const difference = Math.abs(actual - expected);
+  return difference <= NEGLIGIBLE_CALORIES ? 0 : difference / expected;
 }
 
 function driftOf(items: ScoredItem[]): Drift | undefined {

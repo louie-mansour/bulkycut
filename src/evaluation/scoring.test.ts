@@ -34,23 +34,23 @@ describe("scoreCase", () => {
     const score = scoreCase([item()], [entry(), entry({ foodName: "Butter" })], TODAY);
     expect(score.unexpected.map((unexpected) => unexpected.foodName)).toEqual(["Butter"]);
     expect(score.actual.calories).toBe(200);
-    expect(score.caloriesWithinTolerance).toBe(false);
+    expect(score.calorieError).toBe(1);
   });
 
   it.each([
-    [85, true],
-    [115, true],
-    [84, false],
-    [116, false],
-  ])("scores %i kcal against an expected 100 as within tolerance: %s", (grams, within) => {
-    expect(scoreCase([item()], [entry({ grams })], TODAY).caloriesWithinTolerance).toBe(within);
+    [85, 0.15],
+    [115, 0.15],
+    [80, 0.2],
+    [130, 0.3],
+  ])("scores the calorie error of %i kcal against an expected 100 as %d", (grams, error) => {
+    expect(scoreCase([item()], [entry({ grams })], TODAY).calorieError).toBeCloseTo(error);
   });
 
-  it("allows 10 kcal of error when the percentage would be less", () => {
+  it("ignores a difference of up to 10 kcal", () => {
     const coffee = item({ food: food(1), name: /coffee/i });
     const entryWith = (calories: number) => entry({ foodName: "Coffee", per100g: { ...EGG_PER_100G, calories } });
-    expect(scoreCase([coffee], [entryWith(11)], TODAY).caloriesWithinTolerance).toBe(true);
-    expect(scoreCase([coffee], [entryWith(12)], TODAY).caloriesWithinTolerance).toBe(false);
+    expect(scoreCase([coffee], [entryWith(11)], TODAY).calorieError).toBe(0);
+    expect(scoreCase([coffee], [entryWith(12)], TODAY).calorieError).toBe(11);
   });
 
   it.each([
@@ -89,10 +89,11 @@ describe("scoreCase", () => {
 describe("summarize", () => {
   it("passes when every target is met", () => {
     const summary = summarize([scored([entry()]), scored([entry()])]);
-    expect(summary).toMatchObject({ itemsFound: 2, caloriesWithinTolerance: 2, malformedToolCalls: 0, passed: true });
+    expect(summary).toMatchObject({ itemsFound: 2, malformedToolCalls: 0, passed: true });
+    expect(summary.calories.map(({ count }) => count)).toEqual([2, 2]);
   });
 
-  it("allows 5% of messages to miss an item, but no more", () => {
+  it("allows 5% of answers to miss an item, but no more", () => {
     // Missing an item without changing the calories.
     const missed = scored([entry({ foodName: "Mystery" })]);
     const found = Array.from({ length: 18 }, () => scored([entry()]));
@@ -100,13 +101,25 @@ describe("summarize", () => {
     expect(summarize([...found, missed, missed]).passed).toBe(false);
   });
 
-  it("fails when any message's calories are out of tolerance", () => {
-    expect(summarize([scored([entry()]), scored([entry({ grams: 200 })])]).passed).toBe(false);
+  it.each([
+    { allowed: 5, tolerance: 15, inside: [85, 115], outside: [84, 116], met: [false, true] },
+    { allowed: 1, tolerance: 20, inside: [80, 120], outside: [79, 121], met: [true, false] },
+  ])("allows $allowed in 100 answers to be more than $tolerance% off, but no more", ({ allowed, inside, outside, met }) => {
+    const summarizeWith = (missCount: number, grams: number) =>
+      summarize(Array.from({ length: 100 }, (_, index) => scored([entry({ grams: index < missCount ? grams : 100 })])));
+    for (const grams of inside) expect(summarizeWith(1, grams).passed).toBe(true);
+    for (const grams of outside) {
+      expect(summarizeWith(allowed, grams).passed).toBe(true);
+      const summary = summarizeWith(allowed + 1, grams);
+      expect(summary.calories.map((target) => target.met)).toEqual(met);
+      expect(summary.passed).toBe(false);
+    }
   });
 
-  it("fails when any message is logged on the wrong day", () => {
+  it("fails when any answer is logged on the wrong day", () => {
     const summary = summarize([scored([entry()]), scored([entry({ logDate: YESTERDAY })])]);
-    expect(summary).toMatchObject({ caloriesWithinTolerance: 2, logDatesCorrect: 1, passed: false });
+    expect(summary).toMatchObject({ logDatesCorrect: 1, passed: false });
+    expect(summary.calories.every((target) => target.met)).toBe(true);
   });
 
   it("fails on a malformed tool call or a failed call, counting them apart", () => {

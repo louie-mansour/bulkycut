@@ -20,7 +20,9 @@ import {
 const SENT_AT = new Date("2026-12-21T12:30:00Z");
 const TIME_ZONE = "UTC";
 const TODAY = logDateOf(SENT_AT, TIME_ZONE);
-const CONCURRENT_CALLS = 4;
+// Haiku's answers vary, so one answer per message says little about how often it misses.
+const ANSWERS_PER_MESSAGE = 5;
+const CONCURRENT_CALLS = 12;
 
 const config = loadConfig();
 const logger = createLogger("warn");
@@ -29,10 +31,14 @@ const llm = createAnthropicLlmClient(
   logger,
 );
 
-console.log(`Evaluating ${config.llmModel} at ${config.llmEffort} effort on ${EVALUATION_CASES.length} messages\n`);
-const results = await mapConcurrently(EVALUATION_CASES, CONCURRENT_CALLS, (evaluationCase) => evaluate(llm, evaluationCase));
-for (const [index, result] of results.entries()) {
-  console.log(`${index + 1}. ${EVALUATION_CASES[index]!.message}\n${describeResult(result)}\n`);
+console.log(
+  `Evaluating ${config.llmModel} at ${config.llmEffort} effort on ${EVALUATION_CASES.length} messages, ${ANSWERS_PER_MESSAGE} times each\n`,
+);
+const attempts = EVALUATION_CASES.flatMap((evaluationCase) => Array.from({ length: ANSWERS_PER_MESSAGE }, () => evaluationCase));
+const results = await mapConcurrently(attempts, CONCURRENT_CALLS, (evaluationCase) => evaluate(llm, evaluationCase));
+for (const [index, { message }] of EVALUATION_CASES.entries()) {
+  const answers = results.slice(index * ANSWERS_PER_MESSAGE, (index + 1) * ANSWERS_PER_MESSAGE);
+  console.log(`${index + 1}. ${message}\n${describeAnswers(answers)}\n`);
 }
 const summary = summarize(results);
 console.log(describeSummary(summary));
@@ -69,6 +75,29 @@ async function evaluate(llm: LlmClient, { message, expected }: EvaluationCase): 
   }
 }
 
+// Shows every answer with a miss, or else the one furthest from USDA.
+function describeAnswers(answers: CaseResult[]): string {
+  const scores = answers.flatMap((answer) => (answer.type === "scored" ? [answer.score] : []));
+  const missed = answers.filter(hasMiss);
+  const lines = [`   ${mark(missed.length === 0)} ${answers.length - missed.length}/${answers.length} answers without a miss`];
+  if (scores.length > 0) {
+    const byDifference = scores.toSorted((a, b) => calorieRatio(a) - calorieRatio(b));
+    const [lowest, highest] = [byDifference[0]!, byDifference.at(-1)!];
+    lines[0] += `, calories ${formatScoreDifference(lowest)} to ${formatScoreDifference(highest)}`;
+    if (missed.length === 0) {
+      const furthest = Math.abs(calorieRatio(lowest) - 1) > Math.abs(calorieRatio(highest) - 1) ? lowest : highest;
+      lines.push("   Furthest from USDA:", describeScore(furthest));
+    }
+  }
+  return [...lines, ...missed.map((answer) => `   Missed:\n${describeResult(answer)}`)].join("\n");
+}
+
+function hasMiss(result: CaseResult): boolean {
+  if (result.type !== "scored") return true;
+  const { allItemsFound, calorieError, logDatesCorrect } = result.score;
+  return !allItemsFound || calorieError > CALORIE_TOLERANCE || !logDatesCorrect;
+}
+
 function describeResult(result: CaseResult): string {
   if (result.type === "malformedToolCall") return `   ✗ malformed tool call: ${result.message}`;
   if (result.type === "callFailed") return `   ✗ call failed: ${result.message}`;
@@ -76,13 +105,13 @@ function describeResult(result: CaseResult): string {
 }
 
 function describeScore(score: CaseScore): string {
-  const { items, unexpected, expected, actual, caloriesWithinTolerance, logDatesCorrect } = score;
+  const { items, unexpected, expected, actual, calorieError, logDatesCorrect } = score;
   return [
     ...items.map(describeItem),
     ...unexpected.map((entry) => `   + unexpected: ${entry.foodName}, ${Math.round(entry.grams)} g`),
     ...(logDatesCorrect ? [] : [`   ✗ log dates: ${describeLogDates(items)}`]),
-    `   ${mark(caloriesWithinTolerance)} total: ${formatNutrition(actual)}`,
-    `     USDA:  ${formatNutrition(expected)} (calories ${formatDifference(actual.calories, expected.calories)})`,
+    `   ${mark(calorieError <= CALORIE_TOLERANCE)} total: ${formatNutrition(actual)}`,
+    `     USDA:  ${formatNutrition(expected)} (calories ${formatScoreDifference(score)})`,
   ].join("\n");
 }
 
@@ -98,12 +127,14 @@ function describeItem({ expected, food, entry }: ScoredItem): string {
 }
 
 function describeSummary(summary: Summary): string {
-  const { total, itemsFound, caloriesWithinTolerance, logDatesCorrect, malformedToolCalls, failedCalls, drift } = summary;
-  const tolerance = `±${CALORIE_TOLERANCE * 100}%`;
+  const { total, itemsFound, calories, logDatesCorrect, malformedToolCalls, failedCalls, drift } = summary;
   const lines = [
-    `${mark(itemsFound / total >= ITEMS_FOUND_TARGET)} All items found: ${formatShare(itemsFound, total)} of messages (target ≥${ITEMS_FOUND_TARGET * 100}%)`,
-    `${mark(caloriesWithinTolerance === total)} Calories within ${tolerance}: ${formatShare(caloriesWithinTolerance, total)} of messages (target 100%)`,
-    `${mark(logDatesCorrect === total)} Log dates correct: ${formatShare(logDatesCorrect, total)} of messages (target 100%)`,
+    `${mark(itemsFound / total >= ITEMS_FOUND_TARGET)} All items found: ${formatShare(itemsFound, total)} of answers (target ${formatTarget(ITEMS_FOUND_TARGET)})`,
+    ...calories.map(
+      ({ tolerance, share, count, met }) =>
+        `${mark(met)} Calories within ±${tolerance * 100}%: ${formatShare(count, total)} of answers (target ${formatTarget(share)})`,
+    ),
+    `${mark(logDatesCorrect === total)} Log dates correct: ${formatShare(logDatesCorrect, total)} of answers (target 100%)`,
     `${mark(malformedToolCalls === 0)} Malformed tool calls: ${malformedToolCalls} (target 0)`,
   ];
   if (failedCalls > 0) lines.push(`✗ Failed Claude calls: ${failedCalls}`);
@@ -122,9 +153,21 @@ function formatNutrition({ calories, proteinG, carbsG, fatG }: Nutrition): strin
   return `${Math.round(calories)} kcal, P ${Math.round(proteinG)} g, C ${Math.round(carbsG)} g, F ${Math.round(fatG)} g`;
 }
 
+function calorieRatio({ actual, expected }: CaseScore): number {
+  return actual.calories / expected.calories;
+}
+
+function formatScoreDifference({ actual, expected }: CaseScore): string {
+  return formatDifference(actual.calories, expected.calories);
+}
+
 function formatDifference(actual: number, expected: number): string {
   const percent = Math.round((actual / expected - 1) * 100);
   return `${percent > 0 ? "+" : ""}${percent}%`;
+}
+
+function formatTarget(share: number): string {
+  return share === 1 ? "100%" : `≥${share * 100}%`;
 }
 
 function formatShare(count: number, total: number): string {

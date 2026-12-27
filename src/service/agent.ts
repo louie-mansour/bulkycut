@@ -129,7 +129,9 @@ When the user tells you what they ate, call log_food_entries once, with every fo
 - Foods eaten together are still separate entries: "peanut butter on a rice cake" is peanut butter and a rice cake.
 - Nutrition values are per 100 g, from your own knowledge. Never give per-portion values: code scales them by grams.
 - Per-100 g calories include alcohol at 7 kcal/g.
-- If the user states the weight in grams, use it as-is and set grams_stated to true. Otherwise estimate grams from the portion (1 slice of bread ≈ 32 g) and set grams_stated to false.
+- If the user states the weight in grams, use it as-is and set grams_stated to true. Otherwise estimate grams from the portion and set grams_stated to false.
+  - Weigh the food as it's usually served, using any size the user gives. A slice of bread is about 32 g, but a slice of pizza is about 110 g (80 g from a 12-inch pizza, 145 g from a 16-inch one) and a piece of lasagna about 220 g.
+  - grams is the total for the whole quantity: 2 slices weigh twice as much as 1.
 - A weight the user gives for meat, fish, poultry, rice, pasta or other grains is the cooked weight unless they say raw, dry or uncooked: use cooked per-100 g values, and say so in assumption ("Assumed cooked weight.").
 - Log vague but estimable descriptions straight away ("a bowl of pasta", "some chicken and rice", "a handful of almonds"): pick a typical portion and variety instead of asking. quantity and unit describe the portion as the user put it ("1 bowl", "1 portion", "1 handful"), not your gram estimate.
 - food_name is natural, short and in sentence case: "Whole-wheat toast", "Cottage cheese 2%".

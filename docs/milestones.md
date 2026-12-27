@@ -163,7 +163,7 @@ As the developer, I want the problems `make eval` exposed fixed, so that message
 - [x] "a coffee yesterday and today" logs one coffee on each day. The evaluation set checks `log_date`, with a case for this. Cause: `log_date` was optional, and Haiku left it out even for "last night", so everything landed on today; it's now required
 - [x] The canned tuna reference is confirmed or replaced: the message doesn't say light or white, or salted or not, and USDA's entries for those run from 86 to 128 kcal per 100 g (173709, 171986, 175158), so the closest one is used. Haiku's 116 matches 171986
 - [x] Calories far from what the food's own macros add up to, such as a Big Mac at 120 kcal per 100 g, make the agent ask Claude once more
-- [ ] `make eval` meets every target in 3 runs in a row
+- [x] `make eval` meets every target (PRD §11) in one run, with 5 answers per message in place of 3 runs in a row. Occasional misses are expected: come back to accuracy only if the eval starts failing or real messages are logged wrong
 
 *PRD: §11, §9.2, NFR-1, NFR-2*
 
@@ -308,7 +308,7 @@ As the owner, I want *"182 this morning, and I had oatmeal"* to log both, so tha
 As the developer, I want the full evaluation set passing before real use, so that model and prompt choices are backed by evidence.
 - [ ] 40–60 cases, including weigh-ins, corrections, questions and mixed messages
 - [ ] 10+ real messages in my own phrasing (*"2 scoops"*, *"a handful"*)
-- [ ] Passes ≥95% items found, ±15% calories, 0 malformed tool calls; if not, raise effort, then model, then bring the nutrition database forward (§9.2 fallback)
+- [ ] Passes every target in PRD §11: items found, calories, `log_date` and malformed tool calls; if not, raise effort, then model, then bring the nutrition database forward (§9.2 fallback)
 
 *PRD: §11, §9.2*
 

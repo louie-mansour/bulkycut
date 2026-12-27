@@ -55,7 +55,7 @@ Messages and voice transcripts go to one agent (`src/service/agent.ts`) behind t
 |---|---|
 | `npm run dev` | Run the bot with `tsx watch` |
 | `npm test` | Run all tests once. Needs `docker compose up`: `*.db.test.ts` files run against a separate `bulky_cut_test` database, created and migrated automatically (override with `TEST_DATABASE_URL`) |
-| `npm run eval` or `make eval` | Score the agent on known messages against USDA values, with real Claude calls. Exits with 1 if a target is missed. Try another model with `LLM_MODEL=… npm run eval` (or `LLM_EFFORT=…`) |
+| `npm run eval` or `make eval` | Score the agent on known messages against USDA values, with real Claude calls (5 per message). Exits with 1 if a target is missed. Try another model with `LLM_MODEL=… npm run eval` (or `LLM_EFFORT=…`) |
 | `npm run typecheck` | Type-check with `tsc` |
 | `npm run db:generate` | Generate a migration from `src/db/schema.ts` |
 | `npm run db:migrate` | Apply pending migrations |
