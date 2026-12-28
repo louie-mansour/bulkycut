@@ -89,8 +89,8 @@ describe("weigh-ins (Postgres)", () => {
     await bot.handleUpdate(textMessage(OWNER_ID, "no, 182.4", { updateId: 2, sentAt }));
 
     expect(calls.map(({ payload }) => (payload as { text: string }).text)).toEqual([
-      "⚖️ 184.2 lb (83.6 kg)",
-      "⚖️ 182.4 lb (82.7 kg)",
+      "⚖️ 184.2 lb (83.6 kg) · trend 184.9 (−0.1 vs. last week) · target −1.4/wk ⏳ too early to tell your pace",
+      "⚖️ 182.4 lb (82.7 kg) · trend 184.7 (−0.3 vs. last week) · target −1.4/wk ⏳ too early to tell your pace",
     ]);
     expect(
       await db.select({ logDate: weighIns.logDate, weightLb: weighIns.weightLb }).from(weighIns).orderBy(weighIns.logDate),
@@ -111,9 +111,19 @@ describe("weigh-ins (Postgres)", () => {
     expect(await repository.findLatest(userId)).toMatchObject({ weightLb: 181 });
   });
 
+  dbTest("finds all of the user's own, earliest log_date first", async ({ db }) => {
+    const { userId, repository } = await weighInRepository(db);
+    const { id: otherUserId } = await createRepositories(db).users.findOrCreate(STRANGER_ID);
+    const later = { userId, logDate: "2026-12-28", weightLb: 181, measuredAt: new Date("2026-12-28T08:00Z") };
+    const earlier = { userId, logDate: "2026-12-27", weightLb: 182, measuredAt: new Date("2026-12-27T08:00Z") };
+    for (const weighIn of [later, earlier, { ...later, userId: otherUserId }]) await repository.upsert(weighIn);
+    expect(await repository.findAll(userId)).toStrictEqual([earlier, later]);
+  });
+
   dbTest("finds none for a user without any", async ({ db }) => {
     const { userId, repository } = await weighInRepository(db);
     expect(await repository.findLatest(userId)).toBeUndefined();
+    expect(await repository.findAll(userId)).toEqual([]);
   });
 });
 

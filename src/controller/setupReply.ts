@@ -188,7 +188,7 @@ function formatDate(date: string): string {
 }
 
 // Drops trailing zeros.
-function formatDecimal(value: number, digits: number): string {
+export function formatDecimal(value: number, digits: number): string {
   return String(Number(value.toFixed(digits)));
 }
 

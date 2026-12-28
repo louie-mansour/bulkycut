@@ -35,6 +35,8 @@ export type WeighInRepository = {
   upsert(weighIn: WeighIn): Promise<void>;
   // By when it was measured, not by log_date: a timezone change can leave an older weigh-in with a later log_date.
   findLatest(userId: number): Promise<WeighIn | undefined>;
+  // Earliest log_date first.
+  findAll(userId: number): Promise<WeighIn[]>;
 };
 
 export type WeighIn = {

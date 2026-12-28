@@ -150,7 +150,9 @@ Setup isn't finished: I still need your activity level and goal. Send /start to 
 **Weigh-in**
 > 🎤 *"182.4 this morning"*
 >
-> ⚖️ 182.4 lb · trend 181.6 (+0.4 vs. last week) · target +0.5/wk ✅ on pace
+> ⚖️ 182.4 lb (82.7 kg) · trend 181.6 (+0.4 vs. last week) · target +0.5/wk ✅ on pace
+
+The end becomes `⚠️ off pace at +1.2/wk` outside the on-track band (§7.3), or `⏳ too early to tell your pace` with too few weigh-ins (§7.2).
 
 **Correction**
 > 🎤 *"Actually make the toast 3 slices"*

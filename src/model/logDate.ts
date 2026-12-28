@@ -1,4 +1,5 @@
 const rolloverHour = 3;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export function logDateOf(eatenAt: Date, timeZone: string): string {
   const local = localDateAndHour(eatenAt, timeZone);
@@ -12,6 +13,10 @@ export function previousDate(date: string): string {
   const day = new Date(`${date}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() - 1);
   return day.toISOString().slice(0, 10);
+}
+
+export function daysBetween(from: string, to: string): number {
+  return (Date.parse(to) - Date.parse(from)) / MS_PER_DAY;
 }
 
 export function localDateAndHour(instant: Date, timeZone: string): { date: string; hour: number } {

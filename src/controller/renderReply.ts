@@ -10,7 +10,7 @@ export function renderReply(reply: Reply): string {
     case "foodLogged":
       return withTranscript(reply.transcript, renderFoodLogReply(reply));
     case "weighInLogged":
-      return withTranscript(reply.transcript, renderWeighInReply(reply.weightLb, reply.agentText));
+      return withTranscript(reply.transcript, renderWeighInReply(reply));
     case "setupStarted":
       return renderSetupStartedReply(reply.profile, reply.question);
     case "profileUpdated":

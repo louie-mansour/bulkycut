@@ -17,6 +17,7 @@ import {
   type SetupQuestion,
 } from "../model/profile.js";
 import { affectsTargets, areSameTargets, calculateTargets, type Targets } from "../model/targets.js";
+import { weightTrend, type WeightTrend } from "../model/weightTrend.js";
 import {
   AgentError,
   respondToMessage,
@@ -33,7 +34,7 @@ export type MessageService = {
 
 export type Reply =
   | ({ type: "foodLogged"; transcript?: string } & FoodLog)
-  | { type: "weighInLogged"; transcript?: string; weightLb: number; agentText: string }
+  | ({ type: "weighInLogged"; transcript?: string } & WeighInLog)
   | { type: "setupStarted"; profile: Profile; question: SetupQuestion | undefined }
   | ({ type: "profileUpdated"; transcript?: string } & ProfileSave)
   | { type: "agentText"; transcript?: string; text: string }
@@ -41,6 +42,14 @@ export type Reply =
   | { type: "voiceNoteTooLong"; durationSeconds: number; maxVoiceNoteSeconds: number }
   | { type: "emptyVoiceNote" }
   | { type: "transcriptionFailed" };
+
+export type WeighInLog = {
+  weightLb: number;
+  // With this weigh-in counted.
+  trend: WeightTrend | undefined;
+  targetRatePctPerWeek: number | undefined;
+  agentText: string;
+};
 
 export type FoodLog = {
   // The entries this message logged, in the order the agent listed them.
@@ -300,9 +309,16 @@ export function createMessageService({
     if (missingProfileFields(profile).length > 0 || !isAllowedWeight(weightLb)) {
       return await saveProfile(transactionRepositories, context, { weightLb }, agentText);
     }
-    await transactionRepositories.weighIns.upsert({ userId, logDate: today, weightLb, measuredAt: sentAt });
+    const { weighIns } = transactionRepositories;
+    await weighIns.upsert({ userId, logDate: today, weightLb, measuredAt: sentAt });
     logger.info("Logged a weigh-in");
-    return { type: "weighInLogged", weightLb, agentText };
+    return {
+      type: "weighInLogged",
+      weightLb,
+      trend: weightTrend(await weighIns.findAll(userId), today),
+      targetRatePctPerWeek: profile.targetRatePctPerWeek,
+      agentText,
+    };
   }
 
   async function saveFoodEntries(

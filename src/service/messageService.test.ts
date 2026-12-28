@@ -784,6 +784,13 @@ describe("messageService", () => {
       expect(await messages.service.handleIncomingMessage(incoming())).toStrictEqual({
         type: "weighInLogged",
         weightLb: 182.4,
+        // From the profile's 182 lb, weighed on 1 December.
+        trend: {
+          weightLb: expect.closeTo(182.04),
+          changeSinceLastWeekLb: expect.closeTo(0.04),
+          ratePctPerWeek: undefined,
+        },
+        targetRatePctPerWeek: 0.25,
         agentText: "",
       });
       expect(messages.savedWeighIns).toEqual([
@@ -1110,14 +1117,18 @@ function messageService({
   };
 
   const savedWeighIns: WeighIn[] = [];
+  const initialWeighIns: WeighIn[] =
+    weightLb === undefined ? [] : [{ userId: 1, logDate: "2026-12-01", weightLb, measuredAt: new Date(0) }];
   const weighIns: WeighInRepository = {
     async upsert(weighIn) {
       recordWrite();
       savedWeighIns.push(weighIn);
     },
-    async findLatest(userId) {
-      const initial = weightLb === undefined ? undefined : { userId, logDate: "2026-12-01", weightLb, measuredAt: new Date(0) };
-      return savedWeighIns.at(-1) ?? initial;
+    async findLatest() {
+      return [...initialWeighIns, ...savedWeighIns].at(-1);
+    },
+    async findAll() {
+      return [...initialWeighIns, ...savedWeighIns];
     },
   };
 

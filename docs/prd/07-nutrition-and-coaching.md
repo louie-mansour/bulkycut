@@ -17,6 +17,7 @@ All of this runs as pure TypeScript functions, unit-tested with known inputs.
 Day-to-day scale weight swings by 1–3 lb from water and food in the gut, so coaching uses a **smoothed trend** and never reacts to a single weigh-in:
 - the **trend weight** shown in replies, and the weight change used for TDEE, is an exponential moving average (EMA, a weighted average that favors recent days) with α = 0.1, carried across missed days
 - the **weekly rate** is the slope of a linear regression over the last 14 days of **raw weigh-ins**, not EMA values. The regression already averages out noise; fitting it to the EMA would smooth twice and add ~9 days of lag, so the rate would trail a calorie change by 2–3 weeks
+- the weekly rate needs at least **4 weigh-ins spanning 7 days** within that window; until then, replies say it's too early to tell the pace
 - rates are expressed as **% of body weight per week** internally; replies may show lb/wk
 
 ## 7.3 Default target rates (configurable)

@@ -251,13 +251,16 @@ function fakeUserRepository(): UserRepository {
 }
 
 function fakeWeighInRepository(): WeighInRepository {
-  let latest: WeighIn | undefined;
+  let stored: WeighIn[] = [];
   return {
     async upsert(weighIn) {
-      latest = weighIn;
+      stored = [...stored.filter(({ logDate }) => logDate !== weighIn.logDate), weighIn];
     },
     async findLatest() {
-      return latest;
+      return stored.at(-1);
+    },
+    async findAll() {
+      return stored;
     },
   };
 }

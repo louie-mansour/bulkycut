@@ -266,10 +266,10 @@ As the owner, I want to say *"182.4 this morning"*, so that the app can track my
 
 ### M3.7 See my weight trend when I weigh in
 As the owner, I want each weigh-in reply to show the trend, so that I don't overreact to one reading.
-- [ ] Trend math in tested pure functions, written test-first before the rest of this story:
-  - [ ] Trend weight: EMA with α = 0.1, carried across missed days
-  - [ ] Weekly rate: linear regression slope over the last 14 days of **raw** weigh-ins, as %bw/wk
-- [ ] The reply shows the weigh-in, trend weight, change vs. last week's trend, and on-pace status against the target rate
+- [x] Trend math in tested pure functions, written test-first before the rest of this story:
+  - [x] Trend weight: EMA with α = 0.1, carried across missed days
+  - [x] Weekly rate: linear regression slope over the last 14 days of **raw** weigh-ins, as %bw/wk
+- [x] The reply shows the weigh-in, trend weight, change vs. last week's trend, and on-pace status against the target rate
 
 *PRD: FR-16, §7.2, §11, §12.3*
 
