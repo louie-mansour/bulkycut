@@ -220,7 +220,7 @@ As the developer, I want services to declare what they store in domain terms and
 - [x] Their types are domain types (e.g. `StoredMessage`, `FoodEntry`), not Drizzle's `$inferSelect`/`$inferInsert`; repositories map rows to and from them
 - [x] Nothing in `src/service` or `src/controller` imports from `src/repository`; only the composition root (`src/index.ts`) and tests do
 - [x] Row-shaping helpers leave the service (`newFoodEntryRecord` moves into the food entry repository)
-- [ ] Test fakes implement the service-owned interfaces; existing tests pass with only type renames
+- [x] Test fakes implement the service-owned interfaces; existing tests pass with only type and shape changes
 - [x] The interim `*Record` note is removed from CLAUDE.md's naming rules
 - [x] Done before M3.3, so the profile, targets and weigh-in repositories are written in this shape from the start
 
