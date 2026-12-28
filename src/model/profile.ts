@@ -107,7 +107,13 @@ export function nextSetupQuestion(profile: Profile): SetupQuestion | undefined {
   return undefined;
 }
 
-export const PROFILE_FIELD_NAMES: Record<ProfileField, string> = {
+export function ageOn(today: string, birthDate: string): number {
+  const years = Number(today.slice(0, 4)) - Number(birthDate.slice(0, 4));
+  const hadBirthday = today.slice(5) >= birthDate.slice(5);
+  return hadBirthday ? years : years - 1;
+}
+
+export const PROFILE_FIELD_NAMES:Record<ProfileField, string> = {
   sex: "sex",
   birthDate: "date of birth",
   heightCm: "height",
@@ -158,10 +164,4 @@ function targetRatePct(
 
 function isWithin(value: number, { min, max }: Limits): boolean {
   return value >= min && value <= max;
-}
-
-function ageOn(today: string, birthDate: string): number {
-  const years = Number(today.slice(0, 4)) - Number(birthDate.slice(0, 4));
-  const hadBirthday = today.slice(5) >= birthDate.slice(5);
-  return hadBirthday ? years : years - 1;
 }

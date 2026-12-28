@@ -15,6 +15,7 @@ import {
   type ProfileUpdate,
   type SetupQuestion,
 } from "../model/profile.js";
+import { calculateTargets, type Targets } from "../model/targets.js";
 import {
   AgentError,
   respondToMessage,
@@ -23,7 +24,7 @@ import {
   type Exchange,
   type ExchangeReply,
 } from "./agent.js";
-import type { Repositories, Transaction, User } from "./repositories.js";
+import type { DatedTargets, Repositories, Transaction, User } from "./repositories.js";
 
 export type MessageService = {
   handleIncomingMessage(message: IncomingMessage): Promise<Reply | undefined>;
@@ -44,6 +45,8 @@ export type FoodLog = {
   logged: LoggedEntry[];
   // Every entry on the days `logged` touches, including ones from earlier messages.
   dayEntries: (Nutrition & Pick<LoggedEntry, "logDate">)[];
+  // The targets in effect on each of those days. Days from before the first targets are left out.
+  dayTargets: (Targets & Pick<LoggedEntry, "logDate">)[];
   today: string;
   agentText: string;
   // Only on the first log of a day, while setup is unfinished.
@@ -246,22 +249,23 @@ export function createMessageService({
   }
 
   async function saveProfile(
-    { users, weighIns }: Repositories,
+    transactionRepositories: Repositories,
     { userId, sentAt, today, profile }: MessageContext,
     update: ProfileUpdate,
     agentText: string,
   ): Promise<SavedReply> {
+    const { users, weighIns } = transactionRepositories;
     const { changes, rejections } = applyProfileUpdate(profile, update, today);
     const updatedProfile = { ...profile, ...changes };
+    // The update can bring in a new timezone, which can make it another day.
+    const logDate = logDateOf(sentAt, updatedProfile.timeZone ?? defaultTimeZone);
 
     const { weightLb, ...userChanges } = changes;
     if (Object.keys(userChanges).length > 0) await users.updateProfile(userId, userChanges);
-    if (weightLb !== undefined) {
-      const logDate = logDateOf(sentAt, updatedProfile.timeZone ?? defaultTimeZone);
-      await weighIns.upsert({ userId, logDate, weightLb, measuredAt: sentAt });
-    }
+    if (weightLb !== undefined) await weighIns.upsert({ userId, logDate, weightLb, measuredAt: sentAt });
     // Field names only: the values are personal.
     logger.info({ savedFields: Object.keys(changes), rejections }, "Updated the profile");
+    await findOrCreateTargets(transactionRepositories, userId, updatedProfile, logDate);
 
     const question = nextSetupQuestion(updatedProfile);
     return {
@@ -276,10 +280,11 @@ export function createMessageService({
   }
 
   async function saveFoodEntries(
-    { foodEntries }: Repositories,
+    transactionRepositories: Repositories,
     context: MessageContext,
     agentResponse: AgentResponse,
   ): Promise<SavedReply> {
+    const { foodEntries } = transactionRepositories;
     const logged = await foodEntries.create(
       agentResponse.foodEntries.map((entry) => ({
         ...entry,
@@ -293,16 +298,39 @@ export function createMessageService({
 
     const touchedDays = [...new Set(logged.map((entry) => entry.logDate))];
     const dayEntries = await foodEntries.findByLogDates(context.userId, touchedDays);
+    // Creates them for a profile completed before targets existed.
+    const targets = await findOrCreateTargets(transactionRepositories, context.userId, context.profile, context.today);
     const missing = missingProfileFields(context.profile);
     const remindAboutSetup = missing.length > 0 && context.isFirstLogToday && touchedDays.includes(context.today);
     return {
       type: "foodLogged",
       logged,
       dayEntries,
+      dayTargets: touchedDays.flatMap((logDate) => {
+        const inEffect = targets.find(({ effectiveFrom }) => effectiveFrom <= logDate);
+        return inEffect ? [{ ...inEffect, logDate }] : [];
+      }),
       today: context.today,
       agentText: agentResponse.text,
       ...(remindAboutSetup && { missingProfileFields: missing }),
     };
+  }
+
+  // Latest first, and empty until setup is finished.
+  async function findOrCreateTargets(
+    { targets }: Repositories,
+    userId: number,
+    profile: Profile,
+    today: string,
+  ): Promise<DatedTargets[]> {
+    const existing = await targets.findAll(userId);
+    if (existing.length > 0 || missingProfileFields(profile).length > 0) return existing;
+    const calculated = calculateTargets(profile, today);
+    if (calculated === undefined) return existing;
+    const initial: DatedTargets = { ...calculated, userId, effectiveFrom: today, source: "initial" };
+    await targets.create(initial);
+    logger.info("Set the initial targets");
+    return [initial];
   }
 
   function logSkippedRedelivery(message: IncomingMessage) {

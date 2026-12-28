@@ -9,6 +9,7 @@ import type { Db } from "../../db/client.js";
 import { createRepositories, createTransaction } from "../../repository/transaction.js";
 import { createMessageService } from "../../service/messageService.js";
 import type {
+  DatedTargets,
   FoodEntryRepository,
   IncomingMessageRepository,
   NewMessage,
@@ -16,6 +17,7 @@ import type {
   Repositories,
   StoredFoodEntry,
   StoredMessage,
+  TargetsRepository,
   UserProfile,
   UserRepository,
   WeighIn,
@@ -92,6 +94,7 @@ export function testBot({
     incomingMessages,
     foodEntries,
     weighIns: fakeWeighInRepository(),
+    targets: fakeTargetsRepository(),
   };
   const messageService = createMessageService({
     logger,
@@ -255,6 +258,18 @@ function fakeWeighInRepository(): WeighInRepository {
     },
     async findLatest() {
       return latest;
+    },
+  };
+}
+
+function fakeTargetsRepository(): TargetsRepository {
+  const stored: DatedTargets[] = [];
+  return {
+    async create(targets) {
+      stored.unshift(targets);
+    },
+    async findAll() {
+      return stored;
     },
   };
 }

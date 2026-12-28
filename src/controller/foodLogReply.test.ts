@@ -49,6 +49,10 @@ describe("renderFoodLogReply", () => {
     const reply = renderFoodLogReply({
       logged: [proteinBar, wrap, beer],
       dayEntries: [earlierYesterday, earlierToday, proteinBar, wrap, beer],
+      dayTargets: [
+        { logDate: "2026-12-20", calories: 3100, proteinG: 146, carbsG: 473, fatG: 69 },
+        { logDate: TODAY, calories: 1949.6, proteinG: 182, carbsG: 162, fatG: 63.7 },
+      ],
       today: TODAY,
       agentText: "",
     });
@@ -65,18 +69,32 @@ describe("renderFoodLogReply", () => {
         "• Beer · 355 ml (356 g)",
         `${INDENT}154 kcal · P 2 · C 13 · F 0 · A 14`,
         "",
-        "<b>Yesterday:</b> 2,640 kcal · P 172 · C 301 · F 88",
-        "<b>Today:</b> 1,002 kcal · P 69 · C 98 · F 26 · A 14",
+        "<b>Yesterday:</b> 2,640 / 3,100 kcal · P 172 / 146 · C 301 / 473 · F 88 / 69",
+        "<b>Today:</b> 1,002 / 1,950 kcal · P 69 / 182 · C 98 / 162 · F 26 / 64 · A 14",
         "",
         "<i>Assumed a regular 5% lager.</i>",
       ].join("\n"),
     );
   });
 
+  it("shows totals alone for a day without targets", () => {
+    const reply = renderFoodLogReply({
+      logged: [entry({ logDate: "2026-12-20" }), entry()],
+      dayEntries: [entry({ logDate: "2026-12-20" }), entry()],
+      dayTargets: [{ logDate: TODAY, calories: 3100, proteinG: 146, carbsG: 473, fatG: 69 }],
+      today: TODAY,
+      agentText: "",
+    });
+
+    expect(reply).toContain("<b>Yesterday:</b> 205 kcal · P 4 · C 45 · F 0\n");
+    expect(reply).toContain("<b>Today:</b> 205 / 3,100 kcal · P 4 / 146 · C 45 / 473 · F 0 / 69");
+  });
+
   it("labels days before yesterday by weekday, day and month", () => {
     const reply = renderFoodLogReply({
       logged: [entry({ logDate: "2026-12-19" })],
       dayEntries: [entry({ logDate: "2026-12-19" })],
+      dayTargets: [],
       today: TODAY,
       agentText: "",
     });
@@ -89,6 +107,7 @@ describe("renderFoodLogReply", () => {
     const reply = renderFoodLogReply({
       logged: [entry({ quantity: 1.5, unit: "cups", grams: 240.4, calories: 99.6, proteinG: 3.4, carbsG: 20.5 })],
       dayEntries: [],
+      dayTargets: [],
       today: TODAY,
       agentText: "",
     });
@@ -100,6 +119,7 @@ describe("renderFoodLogReply", () => {
     const reply = renderFoodLogReply({
       logged: [entry({ foodName: "Mac & cheese", unit: "<bowl>", assumptions: "Assumed <1 cup." })],
       dayEntries: [],
+      dayTargets: [],
       today: TODAY,
       agentText: "Nice & hearty <3",
     });

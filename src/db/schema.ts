@@ -2,6 +2,7 @@ import { bigint, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, 
 import { GRAMS_SOURCES } from "../model/foodEntry.js";
 import { MEAL_TYPES, type MealType } from "../model/mealType.js";
 import { ACTIVITY_LEVELS, GOALS, SEXES, WEEKDAYS, type ProfileField } from "../model/profile.js";
+import { TARGET_SOURCES } from "../model/targets.js";
 
 export const sex = pgEnum("sex", SEXES);
 
@@ -109,6 +110,29 @@ export const weighIns = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [unique().on(table.userId, table.logDate)],
+);
+
+export const targetSource = pgEnum("target_source", TARGET_SOURCES);
+
+// Append-only: a change is a new row, so past days keep the targets they had. reason is added by the
+// milestone that first fills it.
+export const targets = pgTable(
+  "targets",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
+    calories: doublePrecision("calories").notNull(),
+    proteinG: doublePrecision("protein_g").notNull(),
+    carbsG: doublePrecision("carbs_g").notNull(),
+    fatG: doublePrecision("fat_g").notNull(),
+    source: targetSource("source").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  // Not unique: targets can change twice in a day.
+  (table) => [index().on(table.userId, table.effectiveFrom)],
 );
 
 export type ReplyJson = {

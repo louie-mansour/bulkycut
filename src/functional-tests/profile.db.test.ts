@@ -1,10 +1,10 @@
 import { describe, expect } from "vitest";
 import type { Db } from "../db/client.js";
-import { incomingMessages, weighIns } from "../db/schema.js";
+import { incomingMessages, targets, weighIns } from "../db/schema.js";
 import { createRepositories } from "../repository/transaction.js";
 import type { UserProfile } from "../service/repositories.js";
 import { dbTest } from "./support/dbTest.js";
-import { OWNER_ID, startCommand, testBot, textMessage } from "./support/testBot.js";
+import { OWNER_ID, STRANGER_ID, startCommand, testBot, textMessage } from "./support/testBot.js";
 
 describe("profile (Postgres)", () => {
   dbTest("is empty for a new user", async ({ db }) => {
@@ -79,6 +79,72 @@ describe("weigh-ins (Postgres)", () => {
   dbTest("finds none for a user without any", async ({ db }) => {
     const { userId, repository } = await weighInRepository(db);
     expect(await repository.findLatest(userId)).toBeUndefined();
+  });
+});
+
+describe("targets (Postgres)", () => {
+  const TARGETS = { calories: 2995.1, proteinG: 145.6, carbsG: 453.4, fatG: 66.6 };
+
+  dbTest("keeps every row, latest effective_from first, then last created first", async ({ db }) => {
+    const { users, targets } = createRepositories(db);
+    const { id: userId } = await users.findOrCreate(OWNER_ID);
+    const initial = { ...TARGETS, userId, effectiveFrom: "2026-12-01", source: "initial" } as const;
+    const changed = { ...initial, effectiveFrom: "2026-12-28", source: "manual", calories: 2000 } as const;
+    const changedAgain = { ...changed, calories: 2100 };
+    const backdated = { ...changed, effectiveFrom: "2026-12-10", calories: 2200 };
+    for (const row of [initial, changed, changedAgain, backdated]) await targets.create(row);
+
+    expect(await targets.findAll(userId)).toStrictEqual([changedAgain, changed, backdated, initial]);
+  });
+
+  dbTest("finds only the user's own", async ({ db }) => {
+    const { users, targets } = createRepositories(db);
+    const { id: userId } = await users.findOrCreate(OWNER_ID);
+    const { id: otherUserId } = await users.findOrCreate(STRANGER_ID);
+    await targets.create({ ...TARGETS, userId: otherUserId, effectiveFrom: "2026-12-01", source: "initial" });
+    expect(await targets.findAll(userId)).toEqual([]);
+  });
+
+  dbTest("are set when setup is finished through the bot, and shown in the next food log", async ({ db }) => {
+    const { users, weighIns: weighInRepository } = createRepositories(db);
+    const { id: userId } = await users.findOrCreate(OWNER_ID);
+    const { timeZone: _, ...withoutCity } = PROFILE;
+    await users.updateProfile(userId, withoutCity);
+    const sentAt = new Date("2026-12-28T17:00:00Z");
+    await weighInRepository.upsert({ userId, logDate: "2026-12-28", weightLb: 182, measuredAt: sentAt });
+    const toast = {
+      user_words: "toast",
+      food_name: "Toast",
+      quantity: 1,
+      unit: "slice",
+      grams: 100,
+      grams_stated: false,
+      meal_type: "lunch",
+      log_date: "2026-12-28",
+      calories_per_100g: "250",
+      protein_per_100g: "12.5",
+      carbs_per_100g: "43",
+      fat_per_100g: "3",
+      alcohol_per_100g: "0",
+    };
+    const responses = [
+      { name: "update_profile", input: { details: [{ field: "timezone", value: "America/Toronto" }], question: "" } },
+      { name: "log_food_entries", input: { has_profile_details: false, entries: [toast] } },
+    ];
+    const { bot, calls } = testBot({
+      db,
+      llm: { complete: async () => ({ text: "", toolCalls: [responses.shift()!] }) },
+    });
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "Toronto", { updateId: 1, sentAt }));
+    await bot.handleUpdate(textMessage(OWNER_ID, "toast", { updateId: 2, sentAt }));
+
+    expect(await db.select().from(targets)).toEqual([
+      expect.objectContaining({ userId, effectiveFrom: "2026-12-28", source: "initial", proteinG: 182 }),
+    ]);
+    expect((calls[1]!.payload as { text: string }).text).toContain(
+      "<b>Today:</b> 250 / 2,401 kcal · P 13 / 182 · C 43 / 275 · F 3 / 64",
+    );
   });
 });
 

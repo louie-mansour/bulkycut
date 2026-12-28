@@ -1,12 +1,14 @@
 import { previousDate } from "../model/logDate.js";
 import type { MealType } from "../model/mealType.js";
 import { sumNutrition, type Nutrition } from "../model/nutrition.js";
+import type { Targets } from "../model/targets.js";
 import type { FoodLog, LoggedEntry } from "../service/messageService.js";
 import { renderSetupReminder } from "./setupReply.js";
 import { escapeHtml } from "./telegramHtml.js";
 
 // Renders the food-log reply in Telegram HTML, in the PRD §12.1 format.
-export function renderFoodLogReply({ logged, dayEntries, today, agentText, missingProfileFields }: FoodLog): string {
+export function renderFoodLogReply(foodLog: FoodLog): string {
+  const { logged, dayEntries, dayTargets, today, agentText, missingProfileFields } = foodLog;
   const sections = mealGroups(logged).map((group) =>
     [mealHeader(group.mealType, group.logDate, today), ...group.entries.flatMap(itemLines)].join("\n"),
   );
@@ -16,7 +18,8 @@ export function renderFoodLogReply({ logged, dayEntries, today, agentText, missi
     touchedDays
       .map((day) => {
         const total = sumNutrition(dayEntries.filter((entry) => entry.logDate === day));
-        return `<b>${totalsLabel(day, today)}:</b> ${macrosLine(total)}`;
+        const targets = dayTargets.find(({ logDate }) => logDate === day);
+        return `<b>${totalsLabel(day, today)}:</b> ${macrosLine(total, targets)}`;
       })
       .join("\n"),
   );
@@ -71,14 +74,25 @@ function totalsLabel(day: string, today: string): string {
   return formatDay(day);
 }
 
-function macrosLine(nutrition: Nutrition): string {
-  const line = `${formatCalories(nutrition.calories)} kcal · P ${Math.round(nutrition.proteinG)} · C ${Math.round(nutrition.carbsG)} · F ${Math.round(nutrition.fatG)}`;
-  const alcohol = Math.round(nutrition.alcoholG);
-  return alcohol > 0 ? `${line} · A ${alcohol}` : line;
+// With targets, each number except alcohol is shown as `eaten / target`.
+function macrosLine({ calories, proteinG, carbsG, fatG, alcoholG }: Nutrition, targets?: Targets): string {
+  const parts = [
+    `${formatAmount(calories, targets?.calories)} kcal`,
+    `P ${formatAmount(proteinG, targets?.proteinG)}`,
+    `C ${formatAmount(carbsG, targets?.carbsG)}`,
+    `F ${formatAmount(fatG, targets?.fatG)}`,
+  ];
+  const alcohol = Math.round(alcoholG);
+  if (alcohol > 0) parts.push(`A ${alcohol}`);
+  return parts.join(" · ");
 }
 
-function formatCalories(calories: number): string {
-  return Math.round(calories).toLocaleString("en-US");
+function formatAmount(eaten: number, target: number | undefined): string {
+  return target === undefined ? formatWhole(eaten) : `${formatWhole(eaten)} / ${formatWhole(target)}`;
+}
+
+function formatWhole(value: number): string {
+  return Math.round(value).toLocaleString("en-US");
 }
 
 // Rounds away float noise (0.1 + 0.2) and drops trailing zeros.

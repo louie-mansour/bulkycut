@@ -239,13 +239,13 @@ As the owner, I want to give my stats and goal once, by voice or text, so that t
 
 ### M3.4 See my totals against my targets
 As the owner, I want every food reply to show what's left of my targets, so that I can plan the rest of the day.
-- [ ] Target math in tested pure functions, written test-first before the rest of this story:
-  - [ ] Mifflin–St Jeor BMR (male and female); TDEE by activity factor
-  - [ ] Calorie target = TDEE + (weekly change in lb × 3500 ÷ 7)
-  - [ ] Macros: protein 1.0 g/lb on a cut, 0.8 g/lb otherwise; fat 0.35 g/lb, never below 20% of calories; carbs fill the rest
-- [ ] `targets` migration (append-only; the latest `effective_from` wins)
-- [ ] Initial targets are calculated and stored with `source = initial`
-- [ ] Food-log replies show totals as `eaten / target` for calories and each macro
+- [x] Target math in tested pure functions, written test-first before the rest of this story:
+  - [x] Mifflin–St Jeor BMR (male and female); TDEE by activity factor
+  - [x] Calorie target = TDEE + (weekly change in lb × 3500 ÷ 7)
+  - [x] Macros: protein 1.0 g/lb on a cut, 0.8 g/lb otherwise; fat 0.35 g/lb, never below 20% of calories; carbs fill the rest
+- [x] `targets` migration (append-only; the latest `effective_from` wins)
+- [x] Initial targets are calculated and stored with `source = initial`
+- [x] Food-log replies show totals as `eaten / target` for calories and each macro
 
 *PRD: U3, FR-20, §7.1, §11*
 

@@ -1,6 +1,7 @@
 import type { FoodEntry } from "../model/foodEntry.js";
 import type { Nutrition } from "../model/nutrition.js";
 import type { Profile } from "../model/profile.js";
+import type { Targets, TargetSource } from "../model/targets.js";
 import type { ExchangeReply } from "./agent.js";
 
 export type Repositories = {
@@ -8,6 +9,7 @@ export type Repositories = {
   incomingMessages: IncomingMessageRepository;
   foodEntries: FoodEntryRepository;
   weighIns: WeighInRepository;
+  targets: TargetsRepository;
 };
 
 // Commits if `work` resolves and rolls back if it throws.
@@ -40,6 +42,19 @@ export type WeighIn = {
   logDate: string;
   weightLb: number;
   measuredAt: Date;
+};
+
+export type TargetsRepository = {
+  create(targets: DatedTargets): Promise<void>;
+  // Latest effectiveFrom first, and for the same date the last one created first.
+  findAll(userId: number): Promise<DatedTargets[]>;
+};
+
+export type DatedTargets = Targets & {
+  userId: number;
+  // A log_date. They apply from this day until later ones do.
+  effectiveFrom: string;
+  source: TargetSource;
 };
 
 export type IncomingMessageRepository = {

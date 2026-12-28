@@ -12,7 +12,7 @@
   - Line 2, indented: `<kcal> kcal · P <protein> · C <carbs> · F <fat>`, followed by `· A <alcohol>` only when the item has alcohol. If Telegram strips plain leading spaces, indent with non-breaking spaces.
 - **Food names:** natural and short, in sentence case, as the agent names them (`Whole-wheat toast`, `Cottage cheese 2%`), not in USDA style.
 - **Numbers:** calories and grams are whole numbers; calories of 1,000 or more get a thousands separator. Quantities are shown as given, with trailing zeros dropped (`1.5 cups`, `2 slices`). The unit is stored in the form that reads right with its quantity (`slices`, not `slice`).
-- **Totals:** one line per day the message touched, oldest first, labelled in bold `Today:`, `Yesterday:` or `Sat 19 Dec:`. They have the same layout as line 2, without targets until M3 (`Today: 328 kcal · P 32 · C 37 · F 6`). M3 adds `/ target` to each number. Alcohol appears in a totals line only when that day has some.
+- **Totals:** one line per day the message touched, oldest first, labelled in bold `Today:`, `Yesterday:` or `Sat 19 Dec:`. They have the same layout as line 2, with `/ target` after each number except alcohol. The targets are the ones in effect on that day; a day from before the first targets shows its totals alone (`Today: 328 kcal · P 32 · C 37 · F 6`), as does every day until setup is finished. Alcohol appears in a totals line only when that day has some.
 - **Assumptions:** after the totals, one italic line per entry that has one, as the agent wrote it (`Assumed whole-wheat bread.`, `Assumed cooked weight.`).
 - **Agent text:** last, after a blank line, as the agent wrote it.
 - **Voice:** from M2, a reply to a voice note starts with `🎤 "<transcript>"` and a blank line (FR-3).
@@ -26,7 +26,7 @@
 • Cottage cheese 2% · 200 g
    162 kcal · P 24 · C 9 · F 4
 
-Today: 328 kcal · P 32 · C 37 · F 6
+Today: 328 / 2,995 kcal · P 32 / 146 · C 37 / 453 · F 6 / 67
 
 Assumed whole-wheat bread.
 ```
@@ -44,8 +44,8 @@ Assumed whole-wheat bread.
 • Beer · 355 ml (356 g)
    154 kcal · P 2 · C 13 · F 0 · A 14
 
-Yesterday: 2,640 kcal · P 172 · C 301 · F 88
-Today: 1,002 kcal · P 69 · C 98 · F 26 · A 14
+Yesterday: 2,640 / 2,995 kcal · P 172 / 146 · C 301 / 453 · F 88 / 67
+Today: 1,002 / 2,995 kcal · P 69 / 146 · C 98 / 453 · F 26 / 67 · A 14
 
 Assumed a regular 5% lager.
 ```

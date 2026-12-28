@@ -50,6 +50,13 @@
       "when": 1798475465696,
       "tag": "0006_profile_and_weigh_ins",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798498532619,
+      "tag": "0007_targets",
+      "breakpoints": true
     }
   ]
 }

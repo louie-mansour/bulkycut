@@ -5,6 +5,7 @@ import { TranscriptionError, type Audio, type Transcriber } from "../client/groq
 import { createLogger } from "../logger/logger.js";
 import type { Profile } from "../model/profile.js";
 import type {
+  DatedTargets,
   FoodEntryRepository,
   IncomingMessageRepository,
   NewFoodEntry,
@@ -12,6 +13,7 @@ import type {
   RepliedMessage,
   StoredFoodEntry,
   StoredMessage,
+  TargetsRepository,
   UserRepository,
   WeighIn,
   WeighInRepository,
@@ -790,6 +792,78 @@ describe("messageService", () => {
     });
   });
 
+  describe("targets", () => {
+    const { timeZone: _, ...withoutCity } = COMPLETE_PROFILE;
+    const EARLIER: DatedTargets = {
+      userId: 1,
+      effectiveFrom: "2026-12-01",
+      source: "initial",
+      calories: 2500,
+      proteinG: 150,
+      carbsG: 300,
+      fatG: 78,
+    };
+    const CURRENT: DatedTargets = { ...EARLIER, effectiveFrom: "2026-12-21", source: "manual", calories: 2000 };
+
+    it("are set when setup is finished, from today in the new timezone", async () => {
+      const messages = messageService({ profile: withoutCity, llmResponse: updateProfile({ timezone: "Asia/Tokyo" }) });
+      // 05:00 on the 22nd in Tokyo.
+      await messages.service.handleIncomingMessage(incoming({ sentAt: new Date("2026-12-21T20:00:00Z") }));
+      expect(messages.savedTargets).toEqual([
+        {
+          userId: 1,
+          effectiveFrom: "2026-12-22",
+          source: "initial",
+          calories: expect.closeTo(2995.1, 1),
+          proteinG: expect.closeTo(145.6, 1),
+          carbsG: expect.closeTo(453.4, 1),
+          fatG: expect.closeTo(66.6, 1),
+        },
+      ]);
+      expect(messages.writesOutsideTransaction).toBe(0);
+    });
+
+    it("aren't set while setup is unfinished", async () => {
+      const { goal: _, ...unfinished } = COMPLETE_PROFILE;
+      const messages = messageService({ profile: unfinished, llmResponse: logFoodEntries(toast()) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({ dayTargets: [] });
+      expect(messages.savedTargets).toEqual([]);
+    });
+
+    it("are set by the first food log for a profile finished before targets existed", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(toast()) });
+      const first = await messages.service.handleIncomingMessage(incoming());
+      const second = await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2 }));
+      expect(messages.savedTargets).toHaveLength(1);
+      const dayTargets = [{ logDate: "2026-12-21", calories: expect.closeTo(2995.1, 1) }];
+      expect(first).toMatchObject({ dayTargets });
+      expect(second).toMatchObject({ dayTargets });
+      expect(messages.writesOutsideTransaction).toBe(0);
+    });
+
+    it("are the ones in effect on each day the message touches", async () => {
+      const messages = messageService({
+        targets: [CURRENT, EARLIER],
+        llmResponse: logFoodEntries(toast(), toast({ log_date: "2026-12-20" })),
+      });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        dayTargets: [
+          { logDate: "2026-12-21", calories: 2000 },
+          { logDate: "2026-12-20", calories: 2500 },
+        ],
+      });
+      expect(messages.savedTargets).toEqual([]);
+    });
+
+    it("are left out for a day before the first ones", async () => {
+      const messages = messageService({
+        targets: [CURRENT],
+        llmResponse: logFoodEntries(toast({ log_date: "2026-12-20" })),
+      });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({ dayTargets: [] });
+    });
+  });
+
   describe("reminder about unfinished setup", () => {
     const { goal: _, ...unfinished } = COMPLETE_PROFILE;
 
@@ -830,6 +904,7 @@ function messageService({
   defaultTimeZone = "UTC",
   retryLeftOutFoods = true,
   profile = { ...COMPLETE_PROFILE, timeZone: defaultTimeZone },
+  targets = [],
 }: {
   alreadyStored?: boolean;
   // The early check misses the message, but the insert in the transaction finds it.
@@ -845,6 +920,8 @@ function messageService({
   defaultTimeZone?: string;
   retryLeftOutFoods?: boolean;
   profile?: Profile;
+  // Already stored, latest first.
+  targets?: DatedTargets[];
 } = {}) {
   const { weightLb, ...userProfile } = profile;
   let inTransaction = false;
@@ -879,6 +956,17 @@ function messageService({
     async findLatest(userId) {
       const initial = weightLb === undefined ? undefined : { userId, logDate: "2026-12-01", weightLb, measuredAt: new Date(0) };
       return savedWeighIns.at(-1) ?? initial;
+    },
+  };
+
+  const savedTargets: DatedTargets[] = [];
+  const targetsRepository: TargetsRepository = {
+    async create(created) {
+      recordWrite();
+      savedTargets.unshift(created);
+    },
+    async findAll() {
+      return [...savedTargets, ...targets];
     },
   };
 
@@ -954,7 +1042,7 @@ function messageService({
     },
   };
 
-  const repositories = { users, incomingMessages, foodEntries, weighIns };
+  const repositories = { users, incomingMessages, foodEntries, weighIns, targets: targetsRepository };
   const service = createMessageService({
     logger: createLogger("silent"),
     repositories,
@@ -978,6 +1066,7 @@ function messageService({
     findOrCreateCalls,
     userProfile,
     savedWeighIns,
+    savedTargets,
     createCalls,
     findRecentRepliedCalls,
     storedMessages,

@@ -11,7 +11,7 @@ All of this runs as pure TypeScript functions, unit-tested with known inputs.
 - **Macros** (defaults, configurable):
   - protein **1.0 g per lb** of body weight on a cut, **0.8 g per lb** on a bulk or maintain
   - fat **0.35 g per lb** (never below 20% of calories)
-  - carbs = the remaining calories
+  - carbs = the remaining calories (0 if protein and fat already use them up)
 
 ## 7.2 Trend weight
 Day-to-day scale weight swings by 1–3 lb from water and food in the gut, so coaching uses a **smoothed trend** and never reacts to a single weigh-in:

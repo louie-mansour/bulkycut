@@ -35,6 +35,7 @@ describe("renderReply", () => {
         },
       ],
       dayEntries: [],
+      dayTargets: [],
       today: "2026-12-21",
       agentText: "",
     });
