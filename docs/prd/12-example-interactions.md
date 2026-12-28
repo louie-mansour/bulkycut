@@ -73,6 +73,7 @@ How much did you have? A rough guess like "half a cup" is fine.
 - **Food and profile details in one message:** only the food is logged, and the reply asks for the details again in a separate message (until M3.10).
 - **Every answer is saved and echoed.** Height and weight are shown in both metric and imperial units, whichever the user gave.
 - **`/start`** asks the first group that has something missing, or shows the recap when nothing is.
+- **Changes after setup** to the goal, target rate, activity level, sex, birth date or height recalculate the targets from the latest weight, from today on. The reply shows the new and old targets when they differ. A new weight alone doesn't change them, so they don't follow day-to-day swings (§7.2).
 
 **`/start`, new user**
 ```
@@ -119,6 +120,15 @@ I'll send a daily summary at 21:00 and a weekly check-in on Sundays, unless you'
 • Weekly check-in: Sunday
 
 To change anything, just tell me.
+```
+
+**A change after setup**
+> *"Switch me to a cut at 1 lb a week"*
+```
+✅ Saved: cut at −0.55% a week (about 1 lb)
+
+🎯 New targets: 2,268 kcal · P 182 · C 242 · F 64
+Old targets: 2,995 kcal · P 146 · C 453 · F 67
 ```
 
 **Part of a group answered, and a value outside its limits** (§15 item 23)

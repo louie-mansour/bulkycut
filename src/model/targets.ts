@@ -1,4 +1,4 @@
-import { ageOn, type ActivityLevel, type Goal, type Profile, type Sex } from "./profile.js";
+import { ageOn, type ActivityLevel, type Goal, type Profile, type ProfileField, type Sex } from "./profile.js";
 import { kgFrom } from "./units.js";
 
 // Per day.
@@ -34,6 +34,15 @@ export function calculateTargets(profile: Profile, today: string): Targets | und
   return { calories, ...macroTargets(calories, weightLb, goal) };
 }
 
+// A new weight alone doesn't: targets would follow the day-to-day swings that the trend is there to smooth out.
+export function affectsTargets(changes: Profile): boolean {
+  return TARGET_FIELDS.some((field) => changes[field] !== undefined);
+}
+
+export function areSameTargets(a: Targets, b: Targets): boolean {
+  return a.calories === b.calories && a.proteinG === b.proteinG && a.carbsG === b.carbsG && a.fatG === b.fatG;
+}
+
 // Calories burned in a day, activity included.
 export function tdee({ activityLevel, ...stats }: BodyStats & { activityLevel: ActivityLevel }, today: string): number {
   return bmr(stats, today) * ACTIVITY_FACTORS[activityLevel];
@@ -43,6 +52,15 @@ export function tdee({ activityLevel, ...stats }: BodyStats & { activityLevel: A
 export function bmr({ sex, birthDate, heightCm, weightLb }: BodyStats, today: string): number {
   return 10 * kgFrom(weightLb) + 6.25 * heightCm - 5 * ageOn(today, birthDate) + (sex === "male" ? 5 : -161);
 }
+
+const TARGET_FIELDS = [
+  "sex",
+  "birthDate",
+  "heightCm",
+  "activityLevel",
+  "goal",
+  "targetRatePctPerWeek",
+] as const satisfies ProfileField[];
 
 const KCAL_PER_LB = 3500;
 const DAYS_PER_WEEK = 7;

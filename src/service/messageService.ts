@@ -15,7 +15,7 @@ import {
   type ProfileUpdate,
   type SetupQuestion,
 } from "../model/profile.js";
-import { calculateTargets, type Targets } from "../model/targets.js";
+import { affectsTargets, areSameTargets, calculateTargets, type Targets } from "../model/targets.js";
 import {
   AgentError,
   respondToMessage,
@@ -62,8 +62,12 @@ export type ProfileSave = {
   // Undefined once nothing is missing, or when agentText already asks the user something.
   question: SetupQuestion | undefined;
   completedSetup: boolean;
+  // Only when the changes led to different targets. The first ones, set when setup is finished, don't count.
+  targetChange?: TargetChange;
   agentText: string;
 };
+
+export type TargetChange = { oldTargets: Targets; newTargets: Targets };
 
 export type LoggedEntry = Pick<
   FoodEntry,
@@ -265,7 +269,7 @@ export function createMessageService({
     if (weightLb !== undefined) await weighIns.upsert({ userId, logDate, weightLb, measuredAt: sentAt });
     // Field names only: the values are personal.
     logger.info({ savedFields: Object.keys(changes), rejections }, "Updated the profile");
-    await findOrCreateTargets(transactionRepositories, userId, updatedProfile, logDate);
+    const targetChange = await updateTargets(transactionRepositories, userId, profile, changes, logDate);
 
     const question = nextSetupQuestion(updatedProfile);
     return {
@@ -275,6 +279,7 @@ export function createMessageService({
       profile: updatedProfile,
       question: agentText === "" ? question : undefined,
       completedSetup: question === undefined && nextSetupQuestion(profile) !== undefined,
+      ...(targetChange && { targetChange }),
       agentText,
     };
   }
@@ -314,6 +319,30 @@ export function createMessageService({
       agentText: agentResponse.text,
       ...(remindAboutSetup && { missingProfileFields: missing }),
     };
+  }
+
+  async function updateTargets(
+    transactionRepositories: Repositories,
+    userId: number,
+    profile: Profile,
+    changes: Profile,
+    today: string,
+  ): Promise<TargetChange | undefined> {
+    const updatedProfile = { ...profile, ...changes };
+    // For a profile completed before targets existed, this first stores the ones it had until now.
+    const [current] = await findOrCreateTargets(transactionRepositories, userId, profile, today);
+    if (current === undefined) {
+      await findOrCreateTargets(transactionRepositories, userId, updatedProfile, today);
+      return undefined;
+    }
+    if (!affectsTargets(changes)) return undefined;
+    const calculated = calculateTargets(updatedProfile, today);
+    if (calculated === undefined || areSameTargets(calculated, current)) return undefined;
+    // After a move west, today can be before the current targets' first day, and they would win over an earlier date.
+    const effectiveFrom = today < current.effectiveFrom ? current.effectiveFrom : today;
+    await transactionRepositories.targets.create({ ...calculated, userId, effectiveFrom, source: "manual" });
+    logger.info("Recalculated the targets");
+    return { oldTargets: current, newTargets: calculated };
   }
 
   // Latest first, and empty until setup is finished.

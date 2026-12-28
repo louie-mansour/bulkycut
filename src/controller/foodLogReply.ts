@@ -1,8 +1,8 @@
 import { previousDate } from "../model/logDate.js";
 import type { MealType } from "../model/mealType.js";
-import { sumNutrition, type Nutrition } from "../model/nutrition.js";
-import type { Targets } from "../model/targets.js";
+import { sumNutrition } from "../model/nutrition.js";
 import type { FoodLog, LoggedEntry } from "../service/messageService.js";
+import { macrosLine } from "./macrosLine.js";
 import { renderSetupReminder } from "./setupReply.js";
 import { escapeHtml } from "./telegramHtml.js";
 
@@ -72,27 +72,6 @@ function totalsLabel(day: string, today: string): string {
   if (day === today) return "Today";
   if (day === previousDate(today)) return "Yesterday";
   return formatDay(day);
-}
-
-// With targets, each number except alcohol is shown as `eaten / target`.
-function macrosLine({ calories, proteinG, carbsG, fatG, alcoholG }: Nutrition, targets?: Targets): string {
-  const parts = [
-    `${formatAmount(calories, targets?.calories)} kcal`,
-    `P ${formatAmount(proteinG, targets?.proteinG)}`,
-    `C ${formatAmount(carbsG, targets?.carbsG)}`,
-    `F ${formatAmount(fatG, targets?.fatG)}`,
-  ];
-  const alcohol = Math.round(alcoholG);
-  if (alcohol > 0) parts.push(`A ${alcohol}`);
-  return parts.join(" · ");
-}
-
-function formatAmount(eaten: number, target: number | undefined): string {
-  return target === undefined ? formatWhole(eaten) : `${formatWhole(eaten)} / ${formatWhole(target)}`;
-}
-
-function formatWhole(value: number): string {
-  return Math.round(value).toLocaleString("en-US");
 }
 
 // Rounds away float noise (0.1 + 0.2) and drops trailing zeros.

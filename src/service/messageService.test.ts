@@ -862,6 +862,95 @@ describe("messageService", () => {
       });
       expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({ dayTargets: [] });
     });
+
+    it("are recalculated for a new goal and rate, keeping the old ones", async () => {
+      const messages = messageService({
+        targets: [EARLIER],
+        llmResponse: updateProfile({ goal: "cut", target_rate_lb: "1" }),
+      });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        type: "profileUpdated",
+        changes: { goal: "cut", targetRatePctPerWeek: expect.closeTo(-0.549, 3) },
+        targetChange: {
+          oldTargets: { calories: 2500, proteinG: 150, carbsG: 300, fatG: 78 },
+          newTargets: { calories: expect.closeTo(2267.6, 1), proteinG: 182 },
+        },
+      });
+      expect(messages.savedTargets).toEqual([
+        {
+          userId: 1,
+          effectiveFrom: "2026-12-21",
+          source: "manual",
+          calories: expect.closeTo(2267.6, 1),
+          proteinG: 182,
+          carbsG: expect.closeTo(241.6, 1),
+          fatG: expect.closeTo(63.7, 1),
+        },
+      ]);
+      expect(messages.writesOutsideTransaction).toBe(0);
+    });
+
+    it.each<[string, Record<string, string>]>([
+      ["sex", { sex: "female" }],
+      ["birth date", { birth_date: "1980-03-14" }],
+      ["height", { height_cm: "170" }],
+      ["activity level", { activity_level: "light" }],
+      ["target rate", { target_rate_percent: "0.5" }],
+    ])("are recalculated for a new %s", async (_, details) => {
+      const messages = messageService({ targets: [EARLIER], llmResponse: updateProfile(details) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toHaveProperty("targetChange");
+      expect(messages.savedTargets).toMatchObject([{ source: "manual" }]);
+    });
+
+    it.each<[string, Record<string, string>]>([
+      ["weight", { weight_lb: "180" }],
+      ["city", { timezone: "America/Toronto" }],
+      ["summary time", { daily_summary_time: "20:00" }],
+      ["target rate that isn't saved", { target_rate_percent: "5" }],
+    ])("stay as they are for a new %s", async (_, details) => {
+      const messages = messageService({ targets: [EARLIER], llmResponse: updateProfile(details) });
+      expect(await messages.service.handleIncomingMessage(incoming())).not.toHaveProperty("targetChange");
+      expect(messages.savedTargets).toEqual([]);
+    });
+
+    it("use a weight given along with the new goal", async () => {
+      const messages = messageService({
+        targets: [EARLIER],
+        llmResponse: updateProfile({ goal: "cut", weight_lb: "190" }),
+      });
+      await messages.service.handleIncomingMessage(incoming());
+      expect(messages.savedTargets).toMatchObject([{ proteinG: 190 }]);
+    });
+
+    it("aren't stored again when the new ones are the same", async () => {
+      const messages = messageService({ targets: [EARLIER], llmResponse: updateProfile({ goal: "cut" }) });
+      await messages.service.handleIncomingMessage(incoming());
+      const second = await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2 }));
+      expect(second).not.toHaveProperty("targetChange");
+      expect(messages.savedTargets).toHaveLength(1);
+    });
+
+    it("don't count as changed when setup is finished", async () => {
+      const messages = messageService({ profile: withoutCity, llmResponse: updateProfile({ timezone: "Asia/Tokyo" }) });
+      expect(await messages.service.handleIncomingMessage(incoming())).not.toHaveProperty("targetChange");
+    });
+
+    it("include the old ones when a profile finished before targets existed changes", async () => {
+      const messages = messageService({ llmResponse: updateProfile({ goal: "cut" }) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        targetChange: { oldTargets: { calories: expect.closeTo(2995.1, 1) }, newTargets: { proteinG: 182 } },
+      });
+      expect(messages.savedTargets).toMatchObject([{ source: "manual" }, { source: "initial" }]);
+    });
+
+    it("never start before the current ones, which a move west can put in the future", async () => {
+      const messages = messageService({
+        targets: [{ ...EARLIER, effectiveFrom: "2026-12-22" }],
+        llmResponse: updateProfile({ goal: "cut" }),
+      });
+      await messages.service.handleIncomingMessage(incoming());
+      expect(messages.savedTargets).toMatchObject([{ effectiveFrom: "2026-12-22" }]);
+    });
   });
 
   describe("reminder about unfinished setup", () => {

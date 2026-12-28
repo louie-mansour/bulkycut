@@ -14,7 +14,8 @@ import {
   type Weekday,
 } from "../model/profile.js";
 import { feetAndInchesFrom, kgFrom } from "../model/units.js";
-import type { ProfileSave } from "../service/messageService.js";
+import type { ProfileSave, TargetChange } from "../service/messageService.js";
+import { macrosLine } from "./macrosLine.js";
 import { escapeHtml } from "./telegramHtml.js";
 
 // These render the setup replies in Telegram HTML, in the PRD §12.2 wording.
@@ -26,12 +27,13 @@ export function renderSetupStartedReply(profile: Profile, question: SetupQuestio
 }
 
 export function renderProfileReply(save: ProfileSave): string {
-  const { changes, rejections, profile, question, completedSetup, agentText } = save;
+  const { changes, rejections, profile, question, completedSetup, targetChange, agentText } = save;
   const sections: string[] = [];
 
   const saved = savedDetails(changes, profile);
   // The recap at the end of setup already shows them.
   if (saved.length > 0 && !completedSetup) sections.push(`✅ Saved: ${saved.join(" · ")}`);
+  if (targetChange) sections.push(targetChangeLines(targetChange));
   if (rejections.length > 0) sections.push(rejections.map((rejection) => rejectionLine(rejection, profile)).join("\n"));
   if (agentText !== "") sections.push(escapeHtml(agentText));
 
@@ -96,6 +98,10 @@ function savedDetails(changes: Profile, profile: Profile): string[] {
   if (changes.eodSummaryTime !== undefined) details.push(`daily summary at ${changes.eodSummaryTime}`);
   if (changes.checkinWeekday !== undefined) details.push(`weekly check-in on ${capitalize(changes.checkinWeekday)}`);
   return details;
+}
+
+function targetChangeLines({ oldTargets, newTargets }: TargetChange): string {
+  return `🎯 <b>New targets:</b> ${macrosLine(newTargets)}\n<b>Old targets:</b> ${macrosLine(oldTargets)}`;
 }
 
 function recap(profile: Profile): string {

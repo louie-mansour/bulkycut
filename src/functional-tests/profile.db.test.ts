@@ -146,6 +146,31 @@ describe("targets (Postgres)", () => {
       "<b>Today:</b> 250 / 2,401 kcal · P 13 / 182 · C 43 / 275 · F 3 / 64",
     );
   });
+
+  dbTest("are replaced through the bot by a new goal, keeping the old row", async ({ db }) => {
+    const { users, weighIns: weighInRepository, targets: targetsRepository } = createRepositories(db);
+    const { id: userId } = await users.findOrCreate(OWNER_ID);
+    await users.updateProfile(userId, PROFILE);
+    const sentAt = new Date("2026-12-28T17:00:00Z");
+    await weighInRepository.upsert({ userId, logDate: "2026-12-01", weightLb: 182, measuredAt: sentAt });
+    const initial = { ...TARGETS, userId, effectiveFrom: "2026-12-01", source: "initial" } as const;
+    await targetsRepository.create(initial);
+    const details = [{ field: "goal", value: "maintain" }];
+    const { bot, calls } = testBot({
+      db,
+      llmResponse: { text: "", toolCalls: [{ name: "update_profile", input: { details, question: "" } }] },
+    });
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "switch me to maintenance", { sentAt }));
+
+    expect(await targetsRepository.findAll(userId)).toEqual([
+      expect.objectContaining({ effectiveFrom: "2026-12-28", source: "manual", proteinG: expect.closeTo(145.6) }),
+      initial,
+    ]);
+    const { text } = calls[0]!.payload as { text: string };
+    expect(text).toContain("✅ Saved: maintain\n\n🎯 <b>New targets:</b> ");
+    expect(text).toContain("<b>Old targets:</b> 2,995 kcal · P 146 · C 453 · F 67");
+  });
 });
 
 const PROFILE: UserProfile = {

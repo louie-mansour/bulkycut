@@ -85,6 +85,20 @@ I'll aim for +0.25% of your weight a week on a bulk or −0.75% on a cut, unless
     );
   });
 
+  it("shows the new and old targets after what was saved", () => {
+    const targetChange = {
+      oldTargets: { calories: 2995.1, proteinG: 145.6, carbsG: 453.4, fatG: 66.6 },
+      newTargets: { calories: 2267.6, proteinG: 182, carbsG: 241.6, fatG: 63.7 },
+    };
+    const changes: Profile = { goal: "cut", targetRatePctPerWeek: -0.549 };
+    expect(updated({ changes, before: COMPLETE_PROFILE, targetChange })).toBe(
+      `✅ Saved: cut at −0.55% a week (about 1 lb)
+
+🎯 <b>New targets:</b> 2,268 kcal · P 182 · C 242 · F 64
+<b>Old targets:</b> 2,995 kcal · P 146 · C 453 · F 67`,
+    );
+  });
+
   it("says why a value wasn't saved, and asks for it again", () => {
     expect(updated({ changes: { sex: "male" }, rejections: [{ field: "heightCm", reason: "outOfRange" }] })).toBe(
       `✅ Saved: male

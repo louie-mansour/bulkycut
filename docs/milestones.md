@@ -251,9 +251,9 @@ As the owner, I want every food reply to show what's left of my targets, so that
 
 ### M3.5 Change my goal at any time
 As the owner, I want to say *"switch me to a cut at 1 lb a week"*, so that my targets follow my plans.
-- [ ] `update_profile` changes goal, rate or other profile fields
-- [ ] Targets are recalculated and stored as a new dated row (`source = manual`); the old row is kept
-- [ ] The reply shows old and new targets
+- [x] `update_profile` changes goal, rate or other profile fields
+- [x] Targets are recalculated and stored as a new dated row (`source = manual`); the old row is kept
+- [x] The reply shows old and new targets
 
 *PRD: FR-21, FR-20*
 
