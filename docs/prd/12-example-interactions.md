@@ -66,7 +66,76 @@ How much did you have? A rough guess like "half a cup" is fine.
 ⚠️ I couldn't transcribe that recording, and nothing was logged. Please send it again, or type it instead.
 ```
 
-## 12.2 Later milestones (wording settled in their design reviews)
+## 12.2 Profile setup (settled in the M3.3 design review, 2026-12-28)
+
+**Rules**
+- **Questions come from code**, one group at a time, and only for what's missing. The user can answer more or less than was asked, in any order. The one exception is an unclear detail (only an age, `04/05/1990`, "Portland"): the agent asks about it, and code holds its own question until the next reply.
+- **Food and profile details in one message:** only the food is logged, and the reply asks for the details again in a separate message (until M3.10).
+- **Every answer is saved and echoed.** Height and weight are shown in both metric and imperial units, whichever the user gave.
+- **`/start`** asks the first group that has something missing, or shows the recap when nothing is.
+
+**`/start`, new user**
+```
+👋 I'm Bulky-Cut. Tell me what you eat, by voice or text, and I'll log it.
+
+To work out your targets, I need a few details. What are your:
+• sex (male or female, for the calorie formula)
+• date of birth
+• height
+• current weight
+```
+
+**First group answered**
+> *"Male, born March 14th 1992, 180 centimetres, 182 pounds"*
+```
+✅ Saved: male · born 14 Mar 1992 · 180 cm (5'11") · 182 lb (82.6 kg)
+
+Next:
+• How active are you: sedentary (little exercise), light (1–3 days a week), moderate (3–5) or very active (6–7)?
+• What's your goal: bulk, cut or maintain?
+I'll aim for +0.25% of your weight a week on a bulk or −0.75% on a cut, unless you give me another rate.
+```
+
+**Second group answered**
+```
+✅ Saved: moderately active · bulk at +0.25% a week (about 0.5 lb)
+
+Last one: which city are you in? I need it for your timezone.
+I'll send a daily summary at 21:00 and a weekly check-in on Sundays, unless you'd like other times.
+```
+
+**Setup complete**
+```
+🎉 You're all set.
+
+• Sex: male
+• Date of birth: 14 Mar 1992
+• Height: 180 cm (5'11")
+• Weight: 182 lb (82.6 kg)
+• Activity: moderately active
+• Goal: bulk at +0.25% a week (about 0.5 lb)
+• Timezone: America/Toronto
+• Daily summary: 21:00
+• Weekly check-in: Sunday
+
+To change anything, just tell me.
+```
+
+**Part of a group answered, and a value outside its limits** (§15 item 23)
+```
+✅ Saved: male
+
+⚠️ I didn't save your height: it should be between 120 and 230 cm.
+
+I still need your date of birth, height and current weight.
+```
+
+**Food logged before setup is finished** (last line of the day's first food log)
+```
+Setup isn't finished: I still need your activity level and goal. Send /start to continue.
+```
+
+## 12.3 Later milestones (wording settled in their design reviews)
 
 **Weigh-in**
 > 🎤 *"182.4 this morning"*

@@ -14,6 +14,8 @@ export function createTelegramController(
 ): Composer<Context> {
   const router = new Composer<Context>();
 
+  router.on("message:text").command("start", (ctx) => tracedHandle(ctx, { type: "start" }));
+
   router.on("message:text", (ctx) => tracedHandle(ctx, { type: "text", text: ctx.message.text }));
 
   router.on("message:voice", (ctx) => tracedHandle(ctx, voiceInput(ctx, files, ctx.message.voice.duration)));

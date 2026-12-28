@@ -3,6 +3,7 @@ import { ConfigError, parseConfig, type Config } from "../config/config.js";
 import { createLogger } from "../logger/logger.js";
 import { logDateOf } from "../model/logDate.js";
 import type { Nutrition } from "../model/nutrition.js";
+import type { Profile } from "../model/profile.js";
 import { AgentError, respondToMessage } from "../service/agent.js";
 import { EVALUATION_CASES, type EvaluationCase } from "./evaluationCases.js";
 import {
@@ -20,6 +21,18 @@ import {
 const SENT_AT = new Date("2026-12-21T12:30:00Z");
 const TIME_ZONE = "UTC";
 const TODAY = logDateOf(SENT_AT, TIME_ZONE);
+const PROFILE: Profile = {
+  sex: "female",
+  birthDate: "1990-06-15",
+  heightCm: 168,
+  weightLb: 150,
+  activityLevel: "moderate",
+  goal: "maintain",
+  targetRatePctPerWeek: 0,
+  timeZone: TIME_ZONE,
+  eodSummaryTime: "21:00",
+  checkinWeekday: "sunday",
+};
 // Haiku's answers vary, so one answer per message says little about how often it misses.
 const ANSWERS_PER_MESSAGE = 5;
 const CONCURRENT_CALLS = 12;
@@ -61,6 +74,7 @@ async function evaluate(llm: LlmClient, { message, expected }: EvaluationCase): 
       sentAt: SENT_AT,
       timeZone: TIME_ZONE,
       today: TODAY,
+      profile: PROFILE,
       todayEntries: [],
       recentExchanges: [],
     };

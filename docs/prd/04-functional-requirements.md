@@ -32,7 +32,7 @@ Priority: **P0** = MVP, **P1** = shortly after MVP, **P2** = nice to have.
 - **FR-18:** *Removed.* No slash commands other than `/start`; everything is asked by voice or text.
 
 ## 4.5 Profile, goals and targets
-- **FR-19 (P0):** **Onboarding** through `/start`, by voice or text: sex, age, height, current weight, activity level, goal (`bulk` | `cut` | `maintain`), target rate (§7.3 gives defaults), timezone, end-of-day summary time, and weekly check-in day.
+- **FR-19 (P0):** **Onboarding** through `/start`, by voice or text: sex, birth date, height, current weight, activity level, goal (`bulk` | `cut` | `maintain`), target rate (§7.3 gives defaults), timezone (from the city), end-of-day summary time (default 21:00), and weekly check-in day (default Sunday). Setup can be left unfinished: food is still logged, and `/start` picks up at what's missing (§12.2).
 - **FR-20 (P0):** Calculate initial targets (§7.1). Store every target change as a new dated row, so the history is kept.
 - **FR-21 (P0):** You can change the goal or target rate at any time (*"switch me to a cut at 1 lb a week"*). Targets are then recalculated.
 

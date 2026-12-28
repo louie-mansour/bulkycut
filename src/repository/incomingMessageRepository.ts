@@ -61,12 +61,17 @@ function storedMessageFrom(row: StoredMessageRow): StoredMessage {
   };
 }
 
-function exchangeReplyFrom({ logged, text }: ReplyJson): ExchangeReply {
-  return { logged: logged.map((entry) => ({ ...entry, assumptions: entry.assumptions ?? undefined })), text };
+function exchangeReplyFrom({ logged, setup, text }: ReplyJson): ExchangeReply {
+  return {
+    logged: logged.map((entry) => ({ ...entry, assumptions: entry.assumptions ?? undefined })),
+    ...(setup && { setup }),
+    text,
+  };
 }
 
-function replyJsonFrom({ logged, text }: ExchangeReply): ReplyJson {
+function replyJsonFrom({ logged, setup, text }: ExchangeReply): ReplyJson {
   return {
+    ...(setup && { setup }),
     // The entries can carry more fields at runtime than their type shows, so they're picked rather than spread into the JSON.
     logged: logged.map((entry) => ({
       logDate: entry.logDate,

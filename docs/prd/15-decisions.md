@@ -22,8 +22,16 @@
 15. **Reply layout:** Telegram HTML; groups per meal and day; two lines per item; natural food names; totals per day touched; assumptions in italics; agent text last (§12.1).
 16. **M1 timezone:** a `DEFAULT_TIMEZONE` env var (IANA name, such as `America/Toronto`) defaulting to `UTC`, and validated at startup. Until it's set, the 3:00 am rollover happens at 03:00 UTC. From M3, the profile timezone wins and `DEFAULT_TIMEZONE` remains the fallback until onboarding is complete.
 
+## Resolved (M3.3 design review, 2026-12-28)
+17. **Who runs setup:** the agent extracts details with `update_profile`; code validates and saves them, works out what's missing and asks for it in fixed wording. An agent-written question would be composed before the answers were validated, so it could ask again for something just given. It's still one Claude call per message.
+18. **Setup order:** three groups, asking only for what's missing: sex, birth date, height and weight; then activity level and goal; then the city. No setup state is stored: what's missing is worked out from the profile, so setup can stop and resume at any time.
+19. **Confirming answers:** saved straight away and echoed, by voice or text; a wrong one is corrected by saying so. A recap closes setup.
+20. **Setup defaults:** the target rate (§7.3), 21:00 summaries and Sunday check-ins are saved without asking, and the questions say so.
+21. **Unfinished setup:** food is logged as usual, and the day's first food log ends with a one-line reminder.
+22. **Birth date, not age:** asked for and stored, so age stays right. It's never estimated from an age.
+23. **Profile limits:** age 18–100, height 120–230 cm, weight 70–700 lb, bulk up to 1% and cut up to 1.5% of body weight per week. A value outside them isn't saved, and the reply says why.
+
 ## Deferred to the design review before the relevant milestone
-- **M3:** the onboarding conversation (order, wording, how by-voice answers are confirmed).
 - **M3–M4:** exact reply wording and formatting for weigh-ins, corrections, answers, summaries and check-ins (M1's is in §12.1).
 - **M5:** Railway setup and cron timing details.
 - **M6:** personal foods, data export.

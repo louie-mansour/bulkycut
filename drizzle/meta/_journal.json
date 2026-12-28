@@ -43,6 +43,13 @@
       "when": 1798407302630,
       "tag": "0005_incoming_messages_input_type",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798475465696,
+      "tag": "0006_profile_and_weigh_ins",
+      "breakpoints": true
     }
   ]
 }

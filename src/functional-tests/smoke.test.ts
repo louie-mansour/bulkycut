@@ -233,6 +233,7 @@ describe("telegram bot", () => {
           {
             name: "log_food_entries",
             input: {
+              has_profile_details: false,
               entries: [
                 {
                   user_words: "Cottage cheese 2%",
@@ -266,7 +267,8 @@ describe("telegram bot", () => {
           chat_id: OWNER_ID,
           text:
             "<b>🍳 Breakfast</b>\n• Cottage cheese 2% · 200 g\n\u00a0\u00a0\u00a0162 kcal · P 24 · C 9 · F 4\n\n" +
-            "<b>Today:</b> 162 kcal · P 24 · C 9 · F 4",
+            "<b>Today:</b> 162 kcal · P 24 · C 9 · F 4\n\n" +
+            "Setup isn't finished: I still need your sex, date of birth, height, current weight, activity level, goal and city. Send /start to continue.",
           parse_mode: "HTML",
         },
       },
@@ -395,6 +397,9 @@ describe("telegram bot", () => {
 function failingUserRepository(): UserRepository {
   return {
     async findOrCreate() {
+      throw new Error("database is down");
+    },
+    async updateProfile() {
       throw new Error("database is down");
     },
   };

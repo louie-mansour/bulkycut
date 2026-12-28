@@ -1,5 +1,6 @@
 import type { Reply } from "../service/messageService.js";
 import { renderFoodLogReply } from "./foodLogReply.js";
+import { renderProfileReply, renderSetupStartedReply } from "./setupReply.js";
 import { escapeHtml } from "./telegramHtml.js";
 
 // Renders a reply in Telegram HTML, to be sent with `parse_mode: "HTML"`.
@@ -7,6 +8,10 @@ export function renderReply(reply: Reply): string {
   switch (reply.type) {
     case "foodLogged":
       return withTranscript(reply.transcript, renderFoodLogReply(reply));
+    case "setupStarted":
+      return renderSetupStartedReply(reply.profile, reply.question);
+    case "profileUpdated":
+      return withTranscript(reply.transcript, renderProfileReply(reply));
     case "agentText":
       return withTranscript(reply.transcript, escapeHtml(reply.text));
     case "agentFailed":

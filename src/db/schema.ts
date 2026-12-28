@@ -1,12 +1,31 @@
 import { bigint, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 import { GRAMS_SOURCES } from "../model/foodEntry.js";
 import { MEAL_TYPES, type MealType } from "../model/mealType.js";
+import { ACTIVITY_LEVELS, GOALS, SEXES, WEEKDAYS, type ProfileField } from "../model/profile.js";
 
-// Profile columns (timezone, sex, goal, …) are added by M3.3's migration.
+export const sex = pgEnum("sex", SEXES);
+
+export const activityLevel = pgEnum("activity_level", ACTIVITY_LEVELS);
+
+export const goal = pgEnum("goal", GOALS);
+
+export const weekday = pgEnum("weekday", WEEKDAYS);
+
+// Profile columns are null until the user gives them.
 export const users = pgTable("users", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   // Telegram user IDs can exceed 2^31, so int4 would overflow.
   telegramUserId: bigint("telegram_user_id", { mode: "number" }).notNull().unique(),
+  timeZone: text("timezone"),
+  sex: sex("sex"),
+  birthDate: date("birth_date", { mode: "string" }),
+  heightCm: doublePrecision("height_cm"),
+  activityLevel: activityLevel("activity_level"),
+  goal: goal("goal"),
+  targetRatePctPerWeek: doublePrecision("target_rate_pct_per_week"),
+  // HH:MM as text, because Postgres would return a time column as HH:MM:SS.
+  eodSummaryTime: text("eod_summary_time"),
+  checkinWeekday: weekday("checkin_weekday"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -77,8 +96,25 @@ export const foodEntries = pgTable(
   (table) => [index().on(table.userId, table.logDate)],
 );
 
+export const weighIns = pgTable(
+  "weigh_ins",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    logDate: date("log_date", { mode: "string" }).notNull(),
+    weightLb: doublePrecision("weight_lb").notNull(),
+    measuredAt: timestamp("measured_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [unique().on(table.userId, table.logDate)],
+);
+
 export type ReplyJson = {
   text: string;
+  // Missing from replies stored before M3.3, and from replies that aren't about the profile.
+  setup?: { saved: ProfileField[]; asked: ProfileField[] };
   logged: {
     logDate: string;
     mealType: MealType;

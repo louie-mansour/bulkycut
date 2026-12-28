@@ -228,14 +228,14 @@ As the developer, I want services to declare what they store in domain terms and
 
 ### M3.3 Set up my profile with /start
 As the owner, I want to give my stats and goal once, by voice or text, so that targets are calculated for me.
-- [ ] Design review, before any code: settle question order, wording, and how answers given by voice are confirmed
-- [ ] `/start` collects sex, age, height, current weight, activity level, goal, target rate, timezone, end-of-day summary time and check-in weekday
-- [ ] Target rate defaults per goal (bulk +0.25%, cut −0.75%, maintain 0)
-- [ ] `weigh_ins` migration (one row per user per `log_date`)
-- [ ] Profile columns added to `users`; the starting weight is saved as a weigh-in
-- [ ] `log_date` now uses my profile timezone instead of the M1 default
+- [x] Design review, before any code: settle question order, wording, and how answers given by voice are confirmed
+- [x] `/start` collects sex, birth date, height, current weight, activity level, goal, target rate, timezone, end-of-day summary time and check-in weekday
+- [x] Target rate defaults per goal (bulk +0.25%, cut −0.75%, maintain 0)
+- [x] `weigh_ins` migration (one row per user per `log_date`)
+- [x] Profile columns added to `users`; the starting weight is saved as a weigh-in
+- [x] `log_date` now uses my profile timezone instead of the M1 default
 
-*PRD: U9, FR-19, §7.3, §15 Deferred*
+*PRD: U9, FR-19, §7.3, §12.2*
 
 ### M3.4 See my totals against my targets
 As the owner, I want every food reply to show what's left of my targets, so that I can plan the rest of the day.
@@ -271,7 +271,7 @@ As the owner, I want each weigh-in reply to show the trend, so that I don't over
   - [ ] Weekly rate: linear regression slope over the last 14 days of **raw** weigh-ins, as %bw/wk
 - [ ] The reply shows the weigh-in, trend weight, change vs. last week's trend, and on-pace status against the target rate
 
-*PRD: FR-16, §7.2, §11, §12.2*
+*PRD: FR-16, §7.2, §11, §12.3*
 
 ### M3.8 Correct or remove a single entry
 As the owner, I want to say *"make that 3 slices"* or *"remove the shrimp"*, so that small mistakes are easy to fix.

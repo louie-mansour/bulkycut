@@ -16,7 +16,10 @@ import type {
   Repositories,
   StoredFoodEntry,
   StoredMessage,
+  UserProfile,
   UserRepository,
+  WeighIn,
+  WeighInRepository,
 } from "../../service/repositories.js";
 
 export const OWNER_ID = 42;
@@ -56,6 +59,7 @@ export function testBot({
       findOrCreateCalls.push(telegramUserId);
       return users.findOrCreate(telegramUserId);
     },
+    updateProfile: (id, changes) => users.updateProfile(id, changes),
   };
 
   const transcribed: Audio[] = [];
@@ -83,7 +87,12 @@ export function testBot({
     },
   };
 
-  const fakeRepositories: Repositories = { users: recordedUsers, incomingMessages, foodEntries };
+  const fakeRepositories: Repositories = {
+    users: recordedUsers,
+    incomingMessages,
+    foodEntries,
+    weighIns: fakeWeighInRepository(),
+  };
   const messageService = createMessageService({
     logger,
     repositories: db ? createRepositories(db) : fakeRepositories,
@@ -148,6 +157,13 @@ export function textMessage(
       text,
     },
   };
+}
+
+export function startCommand(fromId: number, { updateId = 1 }: { updateId?: number } = {}): Update {
+  const update = textMessage(fromId, "/start", { updateId });
+  // Telegram marks commands with an entity, which is what grammY matches on.
+  update.message!.entities = [{ type: "bot_command", offset: 0, length: "/start".length }];
+  return update;
 }
 
 export function stickerMessage(fromId: number, { updateId = 1 }: { updateId?: number } = {}): Update {
@@ -220,9 +236,25 @@ export function audioMessage(
 const AUDIO_FILE_ID = "audio-file-id";
 
 function fakeUserRepository(): UserRepository {
+  let profile: UserProfile = {};
   return {
     async findOrCreate(telegramUserId) {
-      return { id: 1, telegramUserId };
+      return { id: 1, telegramUserId, profile };
+    },
+    async updateProfile(_id, changes) {
+      profile = { ...profile, ...changes };
+    },
+  };
+}
+
+function fakeWeighInRepository(): WeighInRepository {
+  let latest: WeighIn | undefined;
+  return {
+    async upsert(weighIn) {
+      latest = weighIn;
+    },
+    async findLatest() {
+      return latest;
     },
   };
 }

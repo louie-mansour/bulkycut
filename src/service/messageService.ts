@@ -6,6 +6,16 @@ import type { FoodEntry } from "../model/foodEntry.js";
 import { logDateOf } from "../model/logDate.js";
 import { scaleToPortion, type Nutrition } from "../model/nutrition.js";
 import {
+  applyProfileUpdate,
+  missingProfileFields,
+  nextSetupQuestion,
+  type Profile,
+  type ProfileField,
+  type ProfileRejection,
+  type ProfileUpdate,
+  type SetupQuestion,
+} from "../model/profile.js";
+import {
   AgentError,
   respondToMessage,
   type AgentRequest,
@@ -13,7 +23,7 @@ import {
   type Exchange,
   type ExchangeReply,
 } from "./agent.js";
-import type { FoodEntryRepository, Repositories, Transaction } from "./repositories.js";
+import type { Repositories, Transaction, User } from "./repositories.js";
 
 export type MessageService = {
   handleIncomingMessage(message: IncomingMessage): Promise<Reply | undefined>;
@@ -21,6 +31,8 @@ export type MessageService = {
 
 export type Reply =
   | ({ type: "foodLogged"; transcript?: string } & FoodLog)
+  | { type: "setupStarted"; profile: Profile; question: SetupQuestion | undefined }
+  | ({ type: "profileUpdated"; transcript?: string } & ProfileSave)
   | { type: "agentText"; transcript?: string; text: string }
   | { type: "agentFailed"; transcript?: string }
   | { type: "voiceNoteTooLong"; durationSeconds: number; maxVoiceNoteSeconds: number }
@@ -33,6 +45,20 @@ export type FoodLog = {
   // Every entry on the days `logged` touches, including ones from earlier messages.
   dayEntries: (Nutrition & Pick<LoggedEntry, "logDate">)[];
   today: string;
+  agentText: string;
+  // Only on the first log of a day, while setup is unfinished.
+  missingProfileFields?: ProfileField[];
+};
+
+export type ProfileSave = {
+  // Includes defaults the update brought in.
+  changes: Profile;
+  rejections: ProfileRejection[];
+  // With the changes applied.
+  profile: Profile;
+  // Undefined once nothing is missing, or when agentText already asks the user something.
+  question: SetupQuestion | undefined;
+  completedSetup: boolean;
   agentText: string;
 };
 
@@ -52,6 +78,8 @@ export type IncomingMessage = {
 };
 
 export type UserInput =
+  // The /start command.
+  | { type: "start" }
   | { type: "text"; text: string }
   | { type: "voice"; voiceNote: VoiceNote };
 
@@ -86,9 +114,11 @@ export function createMessageService({
     async handleIncomingMessage(message) {
       const { input } = message;
       logger.info(
-        input.type === "text"
-          ? { inputType: input.type, textLength: input.text.length }
-          : { inputType: input.type, voiceNoteSeconds: input.voiceNote.durationSeconds },
+        {
+          inputType: input.type,
+          ...(input.type === "text" && { textLength: input.text.length }),
+          ...(input.type === "voice" && { voiceNoteSeconds: input.voiceNote.durationSeconds }),
+        },
         "Incoming message",
       );
 
@@ -105,51 +135,89 @@ export function createMessageService({
         return undefined;
       }
 
-      const today = logDateOf(message.sentAt, defaultTimeZone);
+      const profile = await findProfile(user);
+      if (input.type === "start") {
+        return await storeWithReply(message, user.id, "/start", async () => ({
+          type: "setupStarted",
+          profile,
+          question: nextSetupQuestion(profile),
+        }));
+      }
+
+      const timeZone = profile.timeZone ?? defaultTimeZone;
+      const today = logDateOf(message.sentAt, timeZone);
       // Outside the transaction, so no connection or row lock is held while external services respond.
       // Nothing is written before this succeeds, so a failed attempt leaves no trace and its redelivery is processed.
       const text = input.type === "text" ? input.text : await tryTranscribe(input.voiceNote);
       if (text === undefined) return { type: "transcriptionFailed" };
       // Not stored, so a redelivery is transcribed again.
       if (input.type === "voice" && text === "") return { type: "emptyVoiceNote" };
+      const todayEntries = await repositories.foodEntries.findByLogDates(user.id, [today]);
       const agentResponse = await tryRespond({
         message: text,
         sentAt: message.sentAt,
-        timeZone: defaultTimeZone,
+        timeZone,
         today,
-        todayEntries: await repositories.foodEntries.findByLogDates(user.id, [today]),
+        profile,
+        todayEntries,
         recentExchanges: await findRecentExchanges(user.id, message.sentAt),
       });
       if (agentResponse === undefined) {
         return input.type === "voice" ? { type: "agentFailed", transcript: text } : { type: "agentFailed" };
       }
 
-      return await transaction(async ({ incomingMessages, foodEntries }) => {
-        const stored = await incomingMessages.create({
+      const reply = await storeWithReply(message, user.id, text, async (transactionRepositories, incomingMessageId) => {
+        const context: MessageContext = {
           userId: user.id,
-          telegramUpdateId: message.telegramUpdateId,
-          telegramMessageId: message.telegramMessageId,
-          inputType: input.type,
-          text,
-        });
-        // A copy that arrived alongside this one got here first.
-        if (!stored) {
-          logSkippedRedelivery(message);
-          return undefined;
-        }
-
-        const context: FoodMessageContext = {
-          userId: user.id,
-          incomingMessageId: stored.id,
+          incomingMessageId,
           sentAt: message.sentAt,
           today,
+          profile,
+          isFirstLogToday: todayEntries.length === 0,
         };
-        const saved = await saveFoodEntries(foodEntries, context, agentResponse);
-        await incomingMessages.updateReply(stored.id, exchangeReplyOf(saved));
-        return input.type === "voice" ? { ...saved, transcript: text } : saved;
+        if (agentResponse.profileUpdate) {
+          return await saveProfile(transactionRepositories, context, agentResponse.profileUpdate, agentResponse.text);
+        }
+        if (agentResponse.foodEntries.length > 0) {
+          return await saveFoodEntries(transactionRepositories, context, agentResponse);
+        }
+        return { type: "agentText", text: agentResponse.text };
       });
+      return reply && input.type === "voice" ? { ...reply, transcript: text } : reply;
     },
   };
+
+  async function findProfile(user: User): Promise<Profile> {
+    const latestWeighIn = await repositories.weighIns.findLatest(user.id);
+    return { ...user.profile, weightLb: latestWeighIn?.weightLb };
+  }
+
+  // Stores the message, whatever `save` writes and the reply together, or nothing at all.
+  async function storeWithReply(
+    message: IncomingMessage,
+    userId: number,
+    text: string,
+    save: (repositories: Repositories, incomingMessageId: number) => Promise<SavedReply>,
+  ): Promise<SavedReply | undefined> {
+    return await transaction(async (transactionRepositories) => {
+      const { incomingMessages } = transactionRepositories;
+      const stored = await incomingMessages.create({
+        userId,
+        telegramUpdateId: message.telegramUpdateId,
+        telegramMessageId: message.telegramMessageId,
+        inputType: message.input.type === "voice" ? "voice" : "text",
+        text,
+      });
+      // A copy that arrived alongside this one got here first.
+      if (!stored) {
+        logSkippedRedelivery(message);
+        return undefined;
+      }
+      const reply = await save(transactionRepositories, stored.id);
+      await incomingMessages.updateReply(stored.id, exchangeReplyOf(reply));
+      return reply;
+    });
+  }
 
   async function tryTranscribe(voiceNote: VoiceNote): Promise<string | undefined> {
     try {
@@ -177,13 +245,41 @@ export function createMessageService({
     return messages.reverse().map(({ createdAt, text, reply }) => ({ at: createdAt, message: text, reply }));
   }
 
+  async function saveProfile(
+    { users, weighIns }: Repositories,
+    { userId, sentAt, today, profile }: MessageContext,
+    update: ProfileUpdate,
+    agentText: string,
+  ): Promise<SavedReply> {
+    const { changes, rejections } = applyProfileUpdate(profile, update, today);
+    const updatedProfile = { ...profile, ...changes };
+
+    const { weightLb, ...userChanges } = changes;
+    if (Object.keys(userChanges).length > 0) await users.updateProfile(userId, userChanges);
+    if (weightLb !== undefined) {
+      const logDate = logDateOf(sentAt, updatedProfile.timeZone ?? defaultTimeZone);
+      await weighIns.upsert({ userId, logDate, weightLb, measuredAt: sentAt });
+    }
+    // Field names only: the values are personal.
+    logger.info({ savedFields: Object.keys(changes), rejections }, "Updated the profile");
+
+    const question = nextSetupQuestion(updatedProfile);
+    return {
+      type: "profileUpdated",
+      changes,
+      rejections,
+      profile: updatedProfile,
+      question: agentText === "" ? question : undefined,
+      completedSetup: question === undefined && nextSetupQuestion(profile) !== undefined,
+      agentText,
+    };
+  }
+
   async function saveFoodEntries(
-    foodEntries: FoodEntryRepository,
-    context: FoodMessageContext,
+    { foodEntries }: Repositories,
+    context: MessageContext,
     agentResponse: AgentResponse,
   ): Promise<SavedReply> {
-    if (agentResponse.foodEntries.length === 0) return { type: "agentText", text: agentResponse.text };
-
     const logged = await foodEntries.create(
       agentResponse.foodEntries.map((entry) => ({
         ...entry,
@@ -197,7 +293,16 @@ export function createMessageService({
 
     const touchedDays = [...new Set(logged.map((entry) => entry.logDate))];
     const dayEntries = await foodEntries.findByLogDates(context.userId, touchedDays);
-    return { type: "foodLogged", logged, dayEntries, today: context.today, agentText: agentResponse.text };
+    const missing = missingProfileFields(context.profile);
+    const remindAboutSetup = missing.length > 0 && context.isFirstLogToday && touchedDays.includes(context.today);
+    return {
+      type: "foodLogged",
+      logged,
+      dayEntries,
+      today: context.today,
+      agentText: agentResponse.text,
+      ...(remindAboutSetup && { missingProfileFields: missing }),
+    };
   }
 
   function logSkippedRedelivery(message: IncomingMessage) {
@@ -223,16 +328,29 @@ export function createMessageService({
 const RECENT_EXCHANGES_LIMIT = 6;
 const RECENT_EXCHANGES_WINDOW_MS = 2 * 60 * 60 * 1000;
 
-type FoodMessageContext = {
+type MessageContext = {
   userId: number;
   incomingMessageId: number;
   sentAt: Date;
   today: string;
+  // As it was before this message.
+  profile: Profile;
+  isFirstLogToday: boolean;
 };
 
-type SavedReply = Extract<Reply, { type: "foodLogged" | "agentText" }>;
+type SavedReply = Extract<Reply, { type: "foodLogged" | "setupStarted" | "profileUpdated" | "agentText" }>;
 
 function exchangeReplyOf(reply: SavedReply): ExchangeReply {
-  if (reply.type === "agentText") return { logged: [], text: reply.text };
-  return { logged: reply.logged, text: reply.agentText };
+  switch (reply.type) {
+    case "foodLogged":
+      return { logged: reply.logged, text: reply.agentText };
+    case "setupStarted":
+      return { logged: [], setup: { saved: [], asked: reply.question?.missing ?? [] }, text: "" };
+    case "profileUpdated": {
+      const saved = Object.keys(reply.changes) as ProfileField[];
+      return { logged: [], setup: { saved, asked: reply.question?.missing ?? [] }, text: reply.agentText };
+    }
+    case "agentText":
+      return { logged: [], text: reply.text };
+  }
 }

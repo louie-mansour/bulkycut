@@ -1,11 +1,13 @@
 import type { FoodEntry } from "../model/foodEntry.js";
 import type { Nutrition } from "../model/nutrition.js";
+import type { Profile } from "../model/profile.js";
 import type { ExchangeReply } from "./agent.js";
 
 export type Repositories = {
   users: UserRepository;
   incomingMessages: IncomingMessageRepository;
   foodEntries: FoodEntryRepository;
+  weighIns: WeighInRepository;
 };
 
 // Commits if `work` resolves and rolls back if it throws.
@@ -13,11 +15,31 @@ export type Transaction = <T>(work: (repositories: Repositories) => Promise<T>) 
 
 export type UserRepository = {
   findOrCreate(telegramUserId: number): Promise<User>;
+  // Leaves fields that are missing or undefined as they are.
+  updateProfile(id: number, changes: UserProfile): Promise<void>;
 };
 
 export type User = {
   id: number;
   telegramUserId: number;
+  profile: UserProfile;
+};
+
+// Weight is stored as weigh-ins.
+export type UserProfile = Omit<Profile, "weightLb">;
+
+export type WeighInRepository = {
+  // Replaces the user's weigh-in for the same log_date, if there is one.
+  upsert(weighIn: WeighIn): Promise<void>;
+  // By when it was measured, not by log_date: a timezone change can leave an older weigh-in with a later log_date.
+  findLatest(userId: number): Promise<WeighIn | undefined>;
+};
+
+export type WeighIn = {
+  userId: number;
+  logDate: string;
+  weightLb: number;
+  measuredAt: Date;
 };
 
 export type IncomingMessageRepository = {

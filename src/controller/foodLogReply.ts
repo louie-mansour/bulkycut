@@ -2,10 +2,11 @@ import { previousDate } from "../model/logDate.js";
 import type { MealType } from "../model/mealType.js";
 import { sumNutrition, type Nutrition } from "../model/nutrition.js";
 import type { FoodLog, LoggedEntry } from "../service/messageService.js";
+import { renderSetupReminder } from "./setupReply.js";
 import { escapeHtml } from "./telegramHtml.js";
 
 // Renders the food-log reply in Telegram HTML, in the PRD §12.1 format.
-export function renderFoodLogReply({ logged, dayEntries, today, agentText }: FoodLog): string {
+export function renderFoodLogReply({ logged, dayEntries, today, agentText, missingProfileFields }: FoodLog): string {
   const sections = mealGroups(logged).map((group) =>
     [mealHeader(group.mealType, group.logDate, today), ...group.entries.flatMap(itemLines)].join("\n"),
   );
@@ -24,6 +25,7 @@ export function renderFoodLogReply({ logged, dayEntries, today, agentText }: Foo
   if (assumptions.length > 0) sections.push(assumptions.join("\n"));
 
   if (agentText !== "") sections.push(escapeHtml(agentText));
+  if (missingProfileFields) sections.push(renderSetupReminder(missingProfileFields));
   return sections.join("\n\n");
 }
 

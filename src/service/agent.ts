@@ -6,12 +6,28 @@ import type { FoodEntry } from "../model/foodEntry.js";
 import { previousDate } from "../model/logDate.js";
 import { MEAL_TYPES, mealTypeAt } from "../model/mealType.js";
 import { caloriesMatchMacros } from "../model/nutrition.js";
+import {
+  ACTIVITY_LEVELS,
+  GOALS,
+  nextSetupQuestion,
+  PROFILE_FIELDS,
+  PROFILE_FIELD_NAMES,
+  SEXES,
+  TARGET_RATE_UNITS,
+  WEEKDAYS,
+  type Profile,
+  type ProfileField,
+  type ProfileUpdate,
+  type TargetRate,
+} from "../model/profile.js";
+import { heightCmFrom, weightLbFrom } from "../model/units.js";
 
 export type AgentRequest = {
   message: string;
   sentAt: Date;
   timeZone: string;
   today: string;
+  profile: Profile;
   todayEntries: TodayEntry[];
   // Oldest first.
   recentExchanges: Exchange[];
@@ -28,9 +44,10 @@ export type Exchange = {
   reply: ExchangeReply;
 };
 
-// Code replied with the logged entries, and the agent with the text.
+// Code replied with the logged entries and the setup details, and the agent with the text.
 export type ExchangeReply = {
   logged: ExchangeEntry[];
+  setup?: { saved: ProfileField[]; asked: ProfileField[] };
   text: string;
 };
 
@@ -42,6 +59,7 @@ export type ExchangeEntry = Pick<
 export type AgentResponse = {
   text: string;
   foodEntries: FoodEntry[];
+  profileUpdate?: ProfileUpdate;
 };
 
 export type AgentOptions = {
@@ -109,23 +127,45 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
     llm.complete({
       system: SYSTEM_PROMPT,
       userMessage: userMessageFor(request),
-      tools: [LOG_FOOD_ENTRIES_TOOL],
+      tools: [LOG_FOOD_ENTRIES_TOOL, UPDATE_PROFILE_TOOL],
     }),
   );
 
   const { message } = request;
   const entries: LogFoodEntry[] = [];
+  let { text } = llmResponse;
+  let profileUpdate: ProfileUpdate | undefined;
   for (const toolCall of llmResponse.toolCalls) {
-    if (toolCall.name !== LOG_FOOD_ENTRIES_TOOL.name) throw new AgentError(`Claude called an unknown tool: ${toolCall.name}`);
-    entries.push(...withoutRepeats(parseLogFoodEntries(toolCall.input), message));
+    switch (toolCall.name) {
+      case LOG_FOOD_ENTRIES_TOOL.name: {
+        const input = parseLogFoodEntries(toolCall.input);
+        entries.push(...withoutRepeats(input.entries, message));
+        if (input.has_profile_details) text = [text, PROFILE_DETAILS_NOT_SAVED].filter((line) => line !== "").join("\n");
+        break;
+      }
+      case UPDATE_PROFILE_TOOL.name:
+        ({ profileUpdate, question: text } = parseProfileUpdate(toolCall.input));
+        break;
+      default:
+        throw new AgentError(`Claude called an unknown tool: ${toolCall.name}`);
+    }
   }
+  if (entries.length > 0 && profileUpdate) throw new AgentError("Claude logged food and updated the profile in one response");
   return {
-    response: { text: llmResponse.text, foodEntries: entries.map(foodEntryFrom) },
+    response: {
+      text,
+      foodEntries: entries.map(foodEntryFrom),
+      ...(profileUpdate && { profileUpdate }),
+    },
     unloggedWords: findUnloggedWords(entries, message),
   };
 }
 
-const SYSTEM_PROMPT = `You are Bulky-Cut, a Telegram bot that logs what the user eats.
+// Claude can make only one tool call per message, so food wins until mixed messages are handled (M3.10).
+const PROFILE_DETAILS_NOT_SAVED =
+  "I only logged the food. Please send your profile details again in a separate message.";
+
+const SYSTEM_PROMPT = `You are Bulky-Cut, a Telegram bot that logs what the user eats and keeps their profile.
 
 When the user tells you what they ate, call log_food_entries once, with every food item in that one call.
 - One message can describe a whole meal or several meals ("breakfast was eggs and toast, and for a snack I had an apple"). Log each food or drink as its own entry, with its own quantity, unit, meal_type and log_date.
@@ -148,9 +188,27 @@ When the user tells you what they ate, call log_food_entries once, with every fo
 You're given today's entries with their IDs, and the last few exchanges with the user from the past 2 hours. Use them to resolve what the current message refers to ("the toast", "same again", "another one of those"). Log only what the current message says the user ate: never log an item again because it appears in an earlier exchange or in today's entries.
 
 Code replies with each item, its macros, today's totals and the assumptions, so don't repeat them. Add text only when it helps, in one short line.
-Ask a follow-up question only when no reasonable estimate is possible because you can't tell what the food is or roughly how much ("I had some of that", "I ate"). Then don't call the tool: ask one short question instead. Never ask about details you can assume.`;
+Ask a follow-up question only when no reasonable estimate is possible because you can't tell what the food is or roughly how much ("I had some of that", "I ate"). Then don't call the tool: ask one short question instead. Never ask about details you can assume.
+
+When the user gives or corrects details about themselves, their goal or when they want messages, call update_profile once, with every detail the current message gives.
+- Never guess a detail, and never repeat one from the profile that the user didn't mention. A short message such as "moderate, bulk" or "180" answers what setup is asking for.
+- Height and weight values are plain numbers in the units the user used. "5 foot 11" is height_ft 5 and height_in 11, and "12 stone 4" is weight_stone 12 and weight_lb 4. If they don't name the unit, use the likely one: a weight of 80 is kg and 180 is lb; a height of 180 is cm and "5 11" is 5 ft 11 in.
+- Only their current weight counts, not a past or goal weight.
+- sex is ${SEXES.join(" or ")}.
+- birth_date is YYYY-MM-DD, and needs a day, month and year. If they give only an age, leave it out and ask for their date of birth in question. If the day and month could be either way round ("04/05/1990"), leave it out and ask which is the month.
+- activity_level is by days of exercise a week: sedentary is little or none, light is 1-3, moderate is 3-5, very_active is 6-7.
+- goal is ${GOALS.join(", ")}. "Lose weight" or "lean out" is a cut, and "gain weight" or "build muscle" is a bulk.
+- target_rate is the weight to gain or lose per week, only if they state a number, and never negative. target_rate_percent is a percentage of body weight: "half a percent" is 0.5.
+- timezone is the IANA timezone of the city they name: "London" is Europe/London. Use the best-known city of that name, unless two are about equally known ("Portland"): then leave it out and ask which one.
+- daily_summary_time is HH:MM on the 24-hour clock. An evening hour is after noon: a summary "at 9" is 21:00.
+- weekly_checkin_day is a lowercase weekday, such as "monday".
+- question is only for what these rules say to ask, and "" otherwise. Code replies with what was saved and asks the next setup question, so don't write either, and don't add text.
+- If the message gives both food and profile details, call only log_food_entries, with has_profile_details true.`;
 
 const logFoodEntriesInput = z.object({
+  has_profile_details: z
+    .boolean()
+    .describe("true only when the current message also gives details for update_profile, such as their height or goal"),
   entries: z
     .array(
       z.object({
@@ -184,9 +242,44 @@ const LOG_FOOD_ENTRIES_TOOL: LlmTool = {
   inputSchema: toolInputSchema(logFoodEntriesInput),
 };
 
+const profileDetails = z
+  .object({
+    sex: z.enum(SEXES),
+    birth_date: z.iso.date(),
+    height_cm: boundedDecimal(),
+    height_ft: boundedDecimal(),
+    height_in: boundedDecimal(),
+    weight_kg: boundedDecimal(),
+    weight_stone: boundedDecimal(),
+    weight_lb: boundedDecimal(),
+    activity_level: z.enum(ACTIVITY_LEVELS),
+    goal: z.enum(GOALS),
+    target_rate_percent: boundedDecimal(),
+    target_rate_lb: boundedDecimal(),
+    target_rate_kg: boundedDecimal(),
+    timezone: z.string().min(1),
+    daily_summary_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
+    weekly_checkin_day: z.enum(WEEKDAYS),
+  })
+  .partial();
+
+// A list, because Haiku fills in one field per detail badly: it lost optional ones it had skipped past ("twelve stone
+// four" became 12 stone), and made up values for required ones.
+const updateProfileInput = z.object({
+  details: z.array(z.object({ field: profileDetails.keyof(), value: z.string().min(1) })),
+  question: z.string().describe('One short question to the user about an unclear detail, or "" if nothing is unclear'),
+});
+
+const UPDATE_PROFILE_TOOL: LlmTool = {
+  name: "update_profile",
+  description: "Save the profile details the current message gives. List only those details.",
+  inputSchema: toolInputSchema(updateProfileInput),
+};
+
 // Yesterday is given rather than left to Claude, because just after midnight the clock date is a day ahead of today's
 // log_date, and "yesterday" means the day before the log_date.
-function userMessageFor({ message, sentAt, timeZone, today, todayEntries, recentExchanges }: AgentRequest): string {
+function userMessageFor(request: AgentRequest): string {
+  const { message, sentAt, timeZone, today, profile, todayEntries, recentExchanges } = request;
   const yesterday = previousDate(today);
   return [
     `Local time: ${formatLocalTime(sentAt, timeZone)} (${timeZone})`,
@@ -194,11 +287,32 @@ function userMessageFor({ message, sentAt, timeZone, today, todayEntries, recent
     `Today's log_date: ${today} (${formatWeekday(today)})`,
     `Yesterday's log_date: ${yesterday} (${formatWeekday(yesterday)})`,
     "",
+    profileSection(profile),
+    "",
     todayEntriesSection(todayEntries),
     "",
     recentExchangesSection(recentExchanges, timeZone),
     "",
     `Message:\n${message}`,
+  ].join("\n");
+}
+
+function profileSection(profile: Profile): string {
+  const { heightCm, weightLb, targetRatePctPerWeek } = profile;
+  const values: Partial<Record<ProfileField, string | undefined>> = {
+    ...profile,
+    heightCm: heightCm === undefined ? undefined : `${roundToTenth(heightCm)} cm`,
+    weightLb: weightLb === undefined ? undefined : `${roundToTenth(weightLb)} lb`,
+    targetRatePctPerWeek:
+      targetRatePctPerWeek === undefined ? undefined : `${Number(targetRatePctPerWeek.toFixed(2))}% of body weight a week`,
+  };
+  const known = PROFILE_FIELDS.flatMap((field) =>
+    values[field] === undefined ? [] : [`- ${PROFILE_FIELD_NAMES[field]}: ${values[field]}`],
+  );
+  const question = nextSetupQuestion(profile);
+  return [
+    known.length === 0 ? "Profile: empty" : ["Profile:", ...known].join("\n"),
+    question ? `Setup is asking for: ${fieldNames(question.missing)}` : "Setup is finished",
   ].join("\n");
 }
 
@@ -224,19 +338,57 @@ function recentExchangesSection(exchanges: Exchange[], timeZone: string): string
   return ["Recent exchanges, oldest first:", ...blocks].join("\n");
 }
 
-function botReply({ logged, text }: ExchangeReply): string {
+function botReply({ logged, setup, text }: ExchangeReply): string {
   const lines = logged.map(
     (entry) =>
       `Logged ${entry.mealType} on ${entry.logDate}: ${entry.foodName}, ${entry.quantity} ${entry.unit} (${Math.round(entry.grams)} g), ${Math.round(entry.calories)} kcal${entry.assumptions ? `. ${entry.assumptions}` : ""}`,
   );
+  if (setup && setup.saved.length > 0) lines.push(`Saved to the profile: ${fieldNames(setup.saved)}`);
   if (text !== "") lines.push(text);
+  if (setup && setup.asked.length > 0) lines.push(`Asked for: ${fieldNames(setup.asked)}`);
   return lines.join("\n");
 }
 
-function parseLogFoodEntries(input: unknown): LogFoodEntry[] {
+function fieldNames(fields: ProfileField[]): string {
+  return fields.map((field) => PROFILE_FIELD_NAMES[field]).join(", ");
+}
+
+function parseLogFoodEntries(input: unknown): z.infer<typeof logFoodEntriesInput> {
   const parsed = logFoodEntriesInput.safeParse(input);
   if (!parsed.success) throw new AgentError(`Claude sent invalid log_food_entries input: ${z.prettifyError(parsed.error)}`);
-  return parsed.data.entries;
+  return parsed.data;
+}
+
+// No update when Claude only had a question.
+function parseProfileUpdate(input: unknown): { profileUpdate: ProfileUpdate | undefined; question: string } {
+  const parsed = updateProfileInput
+    .transform(({ details, question }) => ({
+      details: Object.fromEntries(details.map(({ field, value }) => [field, value])) as unknown,
+      question: question.trim(),
+    }))
+    .pipe(z.object({ details: z.unknown().pipe(profileDetails), question: z.string() }))
+    .safeParse(input);
+  // The error names the fields but never their values, so it's safe to log.
+  if (!parsed.success) throw new AgentError(`Claude sent invalid update_profile input: ${z.prettifyError(parsed.error)}`);
+  const { details, question } = parsed.data;
+  const targetRate = TARGET_RATE_UNITS.map((unit) => ({ amount: details[`target_rate_${unit}`], unit })).find(
+    (rate): rate is TargetRate => rate.amount !== undefined,
+  );
+  const profileUpdate: ProfileUpdate = {
+    sex: details.sex,
+    birthDate: details.birth_date,
+    heightCm: heightCmFrom({ cm: details.height_cm, feet: details.height_ft, inches: details.height_in }),
+    weightLb: weightLbFrom({ kg: details.weight_kg, lb: details.weight_lb, stone: details.weight_stone }),
+    activityLevel: details.activity_level,
+    goal: details.goal,
+    targetRate,
+    timeZone: details.timezone,
+    eodSummaryTime: details.daily_summary_time,
+    checkinWeekday: details.weekly_checkin_day,
+  };
+  const isEmpty = Object.values(profileUpdate).every((value) => value === undefined);
+  if (isEmpty && question === "") throw new AgentError("Claude sent an empty update_profile input");
+  return { profileUpdate: isEmpty ? undefined : profileUpdate, question };
 }
 
 function foodEntryFrom(entry: LogFoodEntry): FoodEntry {
@@ -322,6 +474,10 @@ function toolInputSchema(schema: z.ZodObject): LlmTool["inputSchema"] {
     },
   });
   return { ...jsonSchema, type: "object" };
+}
+
+function roundToTenth(value: number): number {
+  return Math.round(value * 10) / 10;
 }
 
 function formatLocalTime(instant: Date, timeZone: string): string {

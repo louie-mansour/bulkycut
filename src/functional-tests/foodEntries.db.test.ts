@@ -152,6 +152,7 @@ function logCottageCheese(): LlmResponse {
       {
         name: "log_food_entries",
         input: {
+          has_profile_details: false,
           entries: [
             {
               user_words: "Cottage cheese 2%",

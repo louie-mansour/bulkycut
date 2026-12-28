@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isTimeZone } from "../model/timeZone.js";
 
 export type Config = {
   telegramBotToken: string;
@@ -105,7 +106,7 @@ const envSchema = z.object({
       .transform((value) => value === "true")
       .default(true),
   ),
-  // Sets log_date until onboarding (M3) stores the user's own timezone.
+  // Sets log_date until the user's profile has a timezone.
   DEFAULT_TIMEZONE: unsetIfEmpty(
     z
       .string()
@@ -129,15 +130,6 @@ function requiredString() {
   return z.string({
     error: (issue) => (issue.input === undefined ? "is required" : "must be a string"),
   });
-}
-
-function isTimeZone(value: string) {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function emptyToUndefined(value: unknown) {

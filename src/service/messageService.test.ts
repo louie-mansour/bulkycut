@@ -3,6 +3,7 @@ import { createMessageService, type IncomingMessage, type UserInput, type VoiceN
 import { LlmError, type LlmClient, type LlmRequest, type LlmResponse } from "../client/anthropic/anthropicLlmClient.js";
 import { TranscriptionError, type Audio, type Transcriber } from "../client/groq/groqTranscriber.js";
 import { createLogger } from "../logger/logger.js";
+import type { Profile } from "../model/profile.js";
 import type {
   FoodEntryRepository,
   IncomingMessageRepository,
@@ -12,6 +13,8 @@ import type {
   StoredFoodEntry,
   StoredMessage,
   UserRepository,
+  WeighIn,
+  WeighInRepository,
 } from "./repositories.js";
 
 describe("messageService", () => {
@@ -59,6 +62,19 @@ describe("messageService", () => {
           "Today's log_date: 2026-12-21 (Mon)",
           "Yesterday's log_date: 2026-12-20 (Sun)",
           "",
+          "Profile:",
+          "- sex: male",
+          "- date of birth: 1992-03-14",
+          "- height: 180 cm",
+          "- current weight: 182 lb",
+          "- activity level: moderate",
+          "- goal: bulk",
+          "- target rate: 0.25% of body weight a week",
+          "- city: UTC",
+          "- daily summary time: 21:00",
+          "- weekly check-in day: sunday",
+          "Setup is finished",
+          "",
           "Today's entries: none",
           "",
           "Recent exchanges: none",
@@ -68,7 +84,7 @@ describe("messageService", () => {
         ].join("\n"),
       );
       expect(request!.system).toContain("log_food_entries");
-      expect(request!.tools.map((tool) => tool.name)).toEqual(["log_food_entries"]);
+      expect(request!.tools.map((tool) => tool.name)).toEqual(["log_food_entries", "update_profile"]);
     });
 
     it("counts yesterday back from today's log_date, not the clock date, just after midnight", async () => {
@@ -321,9 +337,10 @@ describe("messageService", () => {
     });
 
     it.each([
-      ["entries is a string", { entries: JSON.stringify([toast()]) }],
-      ["it adds a filler entry with quantity 0", { entries: [toast(), toast({ quantity: 0, grams: 0.01 })] }],
-    ])("asks Claude again, saving only the second answer, when %s", async (_, input) => {
+      ["entries is a string", JSON.stringify([toast()])],
+      ["it adds a filler entry with quantity 0", [toast(), toast({ quantity: 0, grams: 0.01 })]],
+    ])("asks Claude again, saving only the second answer, when %s", async (_, entries) => {
+      const input = { has_profile_details: false, entries };
       const malformed = { text: "", toolCalls: [{ name: "log_food_entries", input }] };
       const messages = messageService({ earlierLlmResponses: [malformed], llmResponse: logFoodEntries(toast()) });
       const reply = await messages.service.handleIncomingMessage(incoming({ input: text("two slices of toast") }));
@@ -552,6 +569,252 @@ describe("messageService", () => {
       await expect(result).rejects.toThrow("bug");
     });
   });
+
+  describe("/start", () => {
+    it("asks a new user for the first group, without calling Claude", async () => {
+      const messages = messageService({ profile: {} });
+      expect(await messages.service.handleIncomingMessage(incoming({ input: { type: "start" } }))).toMatchObject({
+        type: "setupStarted",
+        question: { group: "stats", missing: ["sex", "birthDate", "heightCm", "weightLb"] },
+      });
+      expect(messages.completeCalls).toEqual([]);
+    });
+
+    it("resumes at the first group with something missing", async () => {
+      const { goal: _, timeZone: __, ...profile } = COMPLETE_PROFILE;
+      const messages = messageService({ profile });
+      expect(await messages.service.handleIncomingMessage(incoming({ input: { type: "start" } }))).toMatchObject({
+        question: { group: "goal", missing: ["goal"], wholeGroup: false },
+      });
+    });
+
+    it("asks nothing when the profile is complete", async () => {
+      const messages = messageService();
+      expect(await messages.service.handleIncomingMessage(incoming({ input: { type: "start" } }))).toEqual({
+        type: "setupStarted",
+        profile: COMPLETE_PROFILE,
+        question: undefined,
+      });
+    });
+
+    it("is stored with what was asked, so Claude sees it in the recent exchanges", async () => {
+      const messages = messageService({ profile: {} });
+      await messages.service.handleIncomingMessage(incoming({ input: { type: "start" } }));
+      expect(messages.storedMessages).toMatchObject([
+        {
+          text: "/start",
+          inputType: "text",
+          reply: { logged: [], setup: { saved: [], asked: ["sex", "birthDate", "heightCm", "weightLb"] }, text: "" },
+        },
+      ]);
+
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2 }));
+      expect(messages.completeCalls[0]!.userMessage).toContain(
+        "<user>\n/start\n</user>\n<bot>\nAsked for: sex, date of birth, height, current weight\n</bot>",
+      );
+    });
+
+    it("gets no reply when Telegram resends it", async () => {
+      const messages = messageService({ alreadyStored: true });
+      expect(await messages.service.handleIncomingMessage(incoming({ input: { type: "start" } }))).toBeUndefined();
+      expect(messages.createCalls).toEqual([]);
+    });
+  });
+
+  describe("profile updates", () => {
+    it("saves the details, with the weight as a weigh-in, and asks for the next group", async () => {
+      const messages = messageService({
+        profile: {},
+        llmResponse: updateProfile({ sex: "male", birth_date: "1992-03-14", height_cm: "180", weight_lb: "182" }),
+      });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        type: "profileUpdated",
+        changes: { sex: "male", birthDate: "1992-03-14", heightCm: 180, weightLb: 182 },
+        rejections: [],
+        question: { group: "goal", wholeGroup: true },
+        completedSetup: false,
+      });
+      expect(messages.userProfile).toEqual({ sex: "male", birthDate: "1992-03-14", heightCm: 180 });
+      expect(messages.savedWeighIns).toEqual([
+        { userId: 1, logDate: "2026-12-21", weightLb: 182, measuredAt: new Date("2026-12-21T08:00:00Z") },
+      ]);
+    });
+
+    it("converts feet and inches, stone and pounds", async () => {
+      const messages = messageService({
+        profile: {},
+        llmResponse: updateProfile({ height_ft: "5", height_in: "11", weight_stone: "12", weight_lb: "4" }),
+      });
+      await messages.service.handleIncomingMessage(incoming());
+      expect(messages.userProfile.heightCm).toBeCloseTo(180.34);
+      expect(messages.savedWeighIns[0]!.weightLb).toBe(172);
+    });
+
+    it("saves the valid details when another is out of range, and asks for it again", async () => {
+      const messages = messageService({ profile: {}, llmResponse: updateProfile({ sex: "male", height_cm: "18" }) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        changes: { sex: "male" },
+        rejections: [{ field: "heightCm", reason: "outOfRange" }],
+        question: { missing: ["birthDate", "heightCm", "weightLb"] },
+      });
+      expect(messages.userProfile).toEqual({ sex: "male" });
+    });
+
+    it("completes setup with the last detail, and writes the defaults", async () => {
+      const { timeZone: _, eodSummaryTime: __, checkinWeekday: ___, ...profile } = COMPLETE_PROFILE;
+      const messages = messageService({ profile, llmResponse: updateProfile({ timezone: "America/Toronto" }) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        question: undefined,
+        completedSetup: true,
+      });
+      expect(messages.userProfile).toMatchObject({
+        timeZone: "America/Toronto",
+        eodSummaryTime: "21:00",
+        checkinWeekday: "sunday",
+      });
+    });
+
+    it("saves a correction after setup without completing it again", async () => {
+      const messages = messageService({ llmResponse: updateProfile({ height_cm: "181" }) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        changes: { heightCm: 181 },
+        question: undefined,
+        completedSetup: false,
+      });
+      expect(messages.userProfile).toMatchObject({ heightCm: 181, sex: "male" });
+      expect(messages.savedWeighIns).toEqual([]);
+    });
+
+    it("dates the weigh-in in a timezone given in the same message", async () => {
+      const messages = messageService({
+        profile: {},
+        llmResponse: updateProfile({ weight_lb: "182", timezone: "Asia/Tokyo" }),
+      });
+      // 05:00 on the 22nd in Tokyo.
+      await messages.service.handleIncomingMessage(incoming({ sentAt: new Date("2026-12-21T20:00:00Z") }));
+      expect(messages.savedWeighIns[0]!.logDate).toBe("2026-12-22");
+    });
+
+    it("tells Claude what's saved and what setup is asking for", async () => {
+      const messages = messageService({ profile: { sex: "female", heightCm: 170 } });
+      await messages.service.handleIncomingMessage(incoming());
+      expect(messages.completeCalls[0]!.userMessage).toContain(
+        "Profile:\n- sex: female\n- height: 170 cm\nSetup is asking for: date of birth, current weight\n",
+      );
+    });
+
+    it("stores the names of the saved and asked fields as the reply", async () => {
+      const messages = messageService({ profile: {}, llmResponse: updateProfile({ sex: "male" }) });
+      await messages.service.handleIncomingMessage(incoming());
+      expect(messages.storedMessages).toMatchObject([
+        { reply: { logged: [], setup: { saved: ["sex"], asked: ["birthDate", "heightCm", "weightLb"] }, text: "" } },
+      ]);
+    });
+
+    it("leaves out the next setup question when Claude has a question of its own", async () => {
+      const messages = messageService({ profile: {}, llmResponse: updateProfile({ sex: "male" }, "Which is the month?") });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        type: "profileUpdated",
+        changes: { sex: "male" },
+        question: undefined,
+        completedSetup: false,
+        agentText: "Which is the month?",
+      });
+      expect(messages.storedMessages).toMatchObject([
+        { reply: { setup: { saved: ["sex"], asked: [] }, text: "Which is the month?" } },
+      ]);
+    });
+
+    it("replies with only Claude's question when there's nothing to save", async () => {
+      const messages = messageService({ profile: {}, llmResponse: updateProfile({}, "What's your date of birth?") });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        type: "agentText",
+        text: "What's your date of birth?",
+      });
+    });
+
+    it("logs the food and asks for the details again when a message has both", async () => {
+      const llmResponse: LlmResponse = {
+        text: "",
+        toolCalls: [{ name: "log_food_entries", input: { has_profile_details: true, entries: [toast()] } }],
+      };
+      const messages = messageService({ llmResponse });
+      expect(
+        await messages.service.handleIncomingMessage(incoming({ input: text("two slices of toast") })),
+      ).toMatchObject({
+        type: "foodLogged",
+        logged: [{ foodName: "Whole-wheat toast" }],
+        agentText: "I only logged the food. Please send your profile details again in a separate message.",
+      });
+    });
+
+    it("includes the transcript of a voice note", async () => {
+      const messages = messageService({ transcript: "I'm 181", llmResponse: updateProfile({ height_cm: "181" }) });
+      expect(await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }))).toMatchObject({
+        type: "profileUpdated",
+        transcript: "I'm 181",
+      });
+    });
+
+    it("saves everything in one transaction", async () => {
+      const messages = messageService({ llmResponse: updateProfile({ sex: "male", weight_lb: "180" }) });
+      await messages.service.handleIncomingMessage(incoming());
+      expect(messages.transactionCount).toBe(1);
+      expect(messages.writesOutsideTransaction).toBe(0);
+    });
+
+    it.each([
+      ["is empty", {}],
+      ["has an unknown value", { sex: "other" }],
+    ])("asks Claude again when its update_profile call %s", async (_, input) => {
+      const messages = messageService({
+        earlierLlmResponses: [updateProfile(input)],
+        llmResponse: updateProfile({ sex: "male" }),
+      });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({ changes: { sex: "male" } });
+      expect(messages.completeCalls).toHaveLength(2);
+    });
+  });
+
+  describe("timezone", () => {
+    it("uses the profile's timezone for today's log_date", async () => {
+      const messages = messageService({ profile: { timeZone: "Asia/Tokyo" }, defaultTimeZone: "UTC" });
+      await messages.service.handleIncomingMessage(incoming({ sentAt: new Date("2026-12-21T20:00:00Z") }));
+      expect(messages.completeCalls[0]!.userMessage).toContain("Today's log_date: 2026-12-22 (Tue)\n");
+    });
+
+    it("uses the default timezone until the profile has one", async () => {
+      const messages = messageService({ profile: {}, defaultTimeZone: "Asia/Tokyo" });
+      await messages.service.handleIncomingMessage(incoming({ sentAt: new Date("2026-12-21T20:00:00Z") }));
+      expect(messages.completeCalls[0]!.userMessage).toContain("Today's log_date: 2026-12-22 (Tue)\n");
+    });
+  });
+
+  describe("reminder about unfinished setup", () => {
+    const { goal: _, ...unfinished } = COMPLETE_PROFILE;
+
+    it("comes with the first food log of the day only", async () => {
+      const messages = messageService({ profile: unfinished, llmResponse: logFoodEntries(toast()) });
+      const first = await messages.service.handleIncomingMessage(incoming());
+      const second = await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2 }));
+      expect(first).toMatchObject({ type: "foodLogged", missingProfileFields: ["goal"] });
+      expect(second).toMatchObject({ type: "foodLogged" });
+      expect(second).not.toHaveProperty("missingProfileFields");
+    });
+
+    it("doesn't come with food logged for another day", async () => {
+      const messages = messageService({
+        profile: unfinished,
+        llmResponse: logFoodEntries(toast({ log_date: "2026-12-20" })),
+      });
+      expect(await messages.service.handleIncomingMessage(incoming())).not.toHaveProperty("missingProfileFields");
+    });
+
+    it("doesn't come once setup is finished", async () => {
+      const messages = messageService({ llmResponse: logFoodEntries(toast()) });
+      expect(await messages.service.handleIncomingMessage(incoming())).not.toHaveProperty("missingProfileFields");
+    });
+  });
 });
 
 function messageService({
@@ -566,6 +829,7 @@ function messageService({
   maxVoiceNoteSeconds = 120,
   defaultTimeZone = "UTC",
   retryLeftOutFoods = true,
+  profile = { ...COMPLETE_PROFILE, timeZone: defaultTimeZone },
 }: {
   alreadyStored?: boolean;
   // The early check misses the message, but the insert in the transaction finds it.
@@ -580,7 +844,9 @@ function messageService({
   maxVoiceNoteSeconds?: number;
   defaultTimeZone?: string;
   retryLeftOutFoods?: boolean;
+  profile?: Profile;
 } = {}) {
+  const { weightLb, ...userProfile } = profile;
   let inTransaction = false;
   let transactionCount = 0;
   let writesOutsideTransaction = 0;
@@ -596,7 +862,23 @@ function messageService({
   const users: UserRepository = {
     async findOrCreate(telegramUserId) {
       findOrCreateCalls.push(telegramUserId);
-      return { id: 1, telegramUserId };
+      return { id: 1, telegramUserId, profile: { ...userProfile } };
+    },
+    async updateProfile(id, changes) {
+      recordWrite();
+      Object.assign(userProfile, changes);
+    },
+  };
+
+  const savedWeighIns: WeighIn[] = [];
+  const weighIns: WeighInRepository = {
+    async upsert(weighIn) {
+      recordWrite();
+      savedWeighIns.push(weighIn);
+    },
+    async findLatest(userId) {
+      const initial = weightLb === undefined ? undefined : { userId, logDate: "2026-12-01", weightLb, measuredAt: new Date(0) };
+      return savedWeighIns.at(-1) ?? initial;
     },
   };
 
@@ -672,7 +954,7 @@ function messageService({
     },
   };
 
-  const repositories = { users, incomingMessages, foodEntries };
+  const repositories = { users, incomingMessages, foodEntries, weighIns };
   const service = createMessageService({
     logger: createLogger("silent"),
     repositories,
@@ -694,6 +976,8 @@ function messageService({
   return {
     service,
     findOrCreateCalls,
+    userProfile,
+    savedWeighIns,
     createCalls,
     findRecentRepliedCalls,
     storedMessages,
@@ -712,8 +996,26 @@ function messageService({
   };
 }
 
+const COMPLETE_PROFILE: Profile = {
+  sex: "male",
+  birthDate: "1992-03-14",
+  heightCm: 180,
+  weightLb: 182,
+  activityLevel: "moderate",
+  goal: "bulk",
+  targetRatePctPerWeek: 0.25,
+  timeZone: "UTC",
+  eodSummaryTime: "21:00",
+  checkinWeekday: "sunday",
+};
+
+function updateProfile(values: Record<string, string>, question = ""): LlmResponse {
+  const details = Object.entries(values).map(([field, value]) => ({ field, value }));
+  return { text: "", toolCalls: [{ name: "update_profile", input: { details, question } }] };
+}
+
 function logFoodEntries(...entries: Record<string, unknown>[]): LlmResponse {
-  return { text: "", toolCalls: [{ name: "log_food_entries", input: { entries } }] };
+  return { text: "", toolCalls: [{ name: "log_food_entries", input: { has_profile_details: false, entries } }] };
 }
 
 function toast(overrides: Record<string, unknown> = {}) {
