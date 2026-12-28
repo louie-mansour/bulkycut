@@ -69,6 +69,41 @@ describe("weigh-ins (Postgres)", () => {
     expect(await repository.findLatest(userId)).toMatchObject({ weightLb: 181 });
   });
 
+  dbTest("are corrected through the bot by sending the right one", async ({ db }) => {
+    const { users } = createRepositories(db);
+    const { id: userId } = await users.findOrCreate(OWNER_ID);
+    await users.updateProfile(userId, PROFILE);
+    await createRepositories(db).weighIns.upsert({ userId, logDate: "2026-12-01", weightLb: 185, measuredAt: new Date("2026-12-01T13:00Z") });
+
+    const values = ["184.2", "182.4"];
+    const { bot, calls } = testBot({
+      db,
+      llm: {
+        async complete() {
+          return { text: "", toolCalls: [{ name: "log_weight", input: { weight: [{ unit: "lb", value: values.shift()! }] } }] };
+        },
+      },
+    });
+    const sentAt = new Date("2026-12-28T13:00Z");
+    await bot.handleUpdate(textMessage(OWNER_ID, "184.2 this morning", { updateId: 1, sentAt }));
+    await bot.handleUpdate(textMessage(OWNER_ID, "no, 182.4", { updateId: 2, sentAt }));
+
+    expect(calls.map(({ payload }) => (payload as { text: string }).text)).toEqual([
+      "⚖️ 184.2 lb (83.6 kg)",
+      "⚖️ 182.4 lb (82.7 kg)",
+    ]);
+    expect(
+      await db.select({ logDate: weighIns.logDate, weightLb: weighIns.weightLb }).from(weighIns).orderBy(weighIns.logDate),
+    ).toEqual([
+      { logDate: "2026-12-01", weightLb: 185 },
+      { logDate: "2026-12-28", weightLb: 182.4 },
+    ]);
+    expect(await db.select({ reply: incomingMessages.reply }).from(incomingMessages).orderBy(incomingMessages.id)).toEqual([
+      { reply: { logged: [], weighIn: { weightLb: 184.2 }, text: "" } },
+      { reply: { logged: [], weighIn: { weightLb: 182.4 }, text: "" } },
+    ]);
+  });
+
   dbTest("finds the last one measured, even if another has a later log_date", async ({ db }) => {
     const { userId, repository } = await weighInRepository(db);
     await repository.upsert({ userId, logDate: "2026-12-29", weightLb: 182, measuredAt: new Date("2026-12-28T20:00Z") });

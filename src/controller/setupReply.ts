@@ -177,7 +177,7 @@ function formatHeight(cm: number): string {
   return `${formatDecimal(cm, 1)} cm (${feet}'${inches}")`;
 }
 
-function formatWeight(lb: number): string {
+export function formatWeight(lb: number): string {
   return `${formatDecimal(lb, 1)} lb (${formatDecimal(kgFrom(lb), 1)} kg)`;
 }
 

@@ -137,6 +137,8 @@ export const targets = pgTable(
 
 export type ReplyJson = {
   text: string;
+  // Only in replies to a weigh-in.
+  weighIn?: { weightLb: number };
   // Missing from replies stored before M3.3, and from replies that aren't about the profile.
   setup?: { saved: ProfileField[]; asked: ProfileField[] };
   logged: {

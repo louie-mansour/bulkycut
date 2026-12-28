@@ -86,7 +86,7 @@ describe("messageService", () => {
         ].join("\n"),
       );
       expect(request!.system).toContain("log_food_entries");
-      expect(request!.tools.map((tool) => tool.name)).toEqual(["log_food_entries", "update_profile"]);
+      expect(request!.tools.map((tool) => tool.name)).toEqual(["log_food_entries", "log_weight", "update_profile"]);
     });
 
     it("counts yesterday back from today's log_date, not the clock date, just after midnight", async () => {
@@ -746,7 +746,7 @@ describe("messageService", () => {
       ).toMatchObject({
         type: "foodLogged",
         logged: [{ foodName: "Whole-wheat toast" }],
-        agentText: "I only logged the food. Please send your profile details again in a separate message.",
+        agentText: "I only logged the food. Please send your weight or profile details again in a separate message.",
       });
     });
 
@@ -774,6 +774,79 @@ describe("messageService", () => {
         llmResponse: updateProfile({ sex: "male" }),
       });
       expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({ changes: { sex: "male" } });
+      expect(messages.completeCalls).toHaveLength(2);
+    });
+  });
+
+  describe("weigh-ins", () => {
+    it("saves the weight for today's log_date, leaving the profile and targets alone", async () => {
+      const messages = messageService({ llmResponse: logWeight({ lb: "182.4" }) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toStrictEqual({
+        type: "weighInLogged",
+        weightLb: 182.4,
+        agentText: "",
+      });
+      expect(messages.savedWeighIns).toEqual([
+        { userId: 1, logDate: "2026-12-21", weightLb: 182.4, measuredAt: new Date("2026-12-21T08:00:00Z") },
+      ]);
+      expect(messages.savedTargets).toEqual([]);
+      expect(messages.writesOutsideTransaction).toBe(0);
+    });
+
+    it.each<[string, Record<string, string>, number]>([
+      ["kg", { kg: "80" }, 176.37],
+      ["stone and pounds", { stone: "12", lb: "4" }, 172],
+    ])("converts %s to lb", async (_, weight, weightLb) => {
+      const messages = messageService({ llmResponse: logWeight(weight) });
+      await messages.service.handleIncomingMessage(incoming());
+      expect(messages.savedWeighIns[0]!.weightLb).toBeCloseTo(weightLb);
+    });
+
+    it("refuses a weight that's out of range", async () => {
+      const messages = messageService({ llmResponse: logWeight({ lb: "18" }) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        type: "profileUpdated",
+        changes: {},
+        rejections: [{ field: "weightLb", reason: "outOfRange" }],
+      });
+      expect(messages.savedWeighIns).toEqual([]);
+    });
+
+    it("continues setup when the weight comes before it's finished", async () => {
+      const messages = messageService({ profile: { sex: "male" }, llmResponse: logWeight({ lb: "182" }) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        type: "profileUpdated",
+        changes: { weightLb: 182 },
+        question: { missing: ["birthDate", "heightCm"] },
+      });
+      expect(messages.savedWeighIns).toHaveLength(1);
+    });
+
+    it("shows Claude the weigh-in in later exchanges, so it can be corrected", async () => {
+      const messages = messageService({ llmResponse: logWeight({ lb: "184.2" }) });
+      await messages.service.handleIncomingMessage(incoming({ input: text("184.2 this morning") }));
+      await messages.service.handleIncomingMessage(incoming({ telegramMessageId: 2, input: text("no, 182.4") }));
+      expect(messages.completeCalls[1]!.userMessage).toContain(
+        "<user>\n184.2 this morning\n</user>\n<bot>\nLogged weigh-in: 184.2 lb\n</bot>",
+      );
+    });
+
+    it("asks Claude again when its log_weight call has no weight", async () => {
+      const messages = messageService({
+        earlierLlmResponses: [logWeight({})],
+        llmResponse: logWeight({ lb: "182.4" }),
+      });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({ weightLb: 182.4 });
+      expect(messages.completeCalls).toHaveLength(2);
+    });
+
+    it("asks Claude again when it calls another tool alongside log_weight", async () => {
+      const toolCalls = [logWeight({ lb: "182.4" }), logFoodEntries(toast())].flatMap((response) => response.toolCalls);
+      const messages = messageService({
+        earlierLlmResponses: [{ text: "", toolCalls }],
+        llmResponse: logWeight({ lb: "182.4" }),
+      });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({ type: "weighInLogged" });
       expect(messages.completeCalls).toHaveLength(2);
     });
   });
@@ -1190,6 +1263,11 @@ const COMPLETE_PROFILE: Profile = {
 function updateProfile(values: Record<string, string>, question = ""): LlmResponse {
   const details = Object.entries(values).map(([field, value]) => ({ field, value }));
   return { text: "", toolCalls: [{ name: "update_profile", input: { details, question } }] };
+}
+
+function logWeight(values: Record<string, string>): LlmResponse {
+  const weight = Object.entries(values).map(([unit, value]) => ({ unit, value }));
+  return { text: "", toolCalls: [{ name: "log_weight", input: { weight } }] };
 }
 
 function logFoodEntries(...entries: Record<string, unknown>[]): LlmResponse {

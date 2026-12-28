@@ -7,6 +7,7 @@ import { logDateOf } from "../model/logDate.js";
 import { scaleToPortion, type Nutrition } from "../model/nutrition.js";
 import {
   applyProfileUpdate,
+  isAllowedWeight,
   missingProfileFields,
   nextSetupQuestion,
   type Profile,
@@ -32,6 +33,7 @@ export type MessageService = {
 
 export type Reply =
   | ({ type: "foodLogged"; transcript?: string } & FoodLog)
+  | { type: "weighInLogged"; transcript?: string; weightLb: number; agentText: string }
   | { type: "setupStarted"; profile: Profile; question: SetupQuestion | undefined }
   | ({ type: "profileUpdated"; transcript?: string } & ProfileSave)
   | { type: "agentText"; transcript?: string; text: string }
@@ -185,6 +187,9 @@ export function createMessageService({
         if (agentResponse.profileUpdate) {
           return await saveProfile(transactionRepositories, context, agentResponse.profileUpdate, agentResponse.text);
         }
+        if (agentResponse.weighIn) {
+          return await saveWeighIn(transactionRepositories, context, agentResponse.weighIn.weightLb, agentResponse.text);
+        }
         if (agentResponse.foodEntries.length > 0) {
           return await saveFoodEntries(transactionRepositories, context, agentResponse);
         }
@@ -282,6 +287,22 @@ export function createMessageService({
       ...(targetChange && { targetChange }),
       agentText,
     };
+  }
+
+  async function saveWeighIn(
+    transactionRepositories: Repositories,
+    context: MessageContext,
+    weightLb: number,
+    agentText: string,
+  ): Promise<SavedReply> {
+    const { userId, sentAt, today, profile } = context;
+    // During setup the weight can answer a setup question, and an out-of-range one is refused as a profile's is.
+    if (missingProfileFields(profile).length > 0 || !isAllowedWeight(weightLb)) {
+      return await saveProfile(transactionRepositories, context, { weightLb }, agentText);
+    }
+    await transactionRepositories.weighIns.upsert({ userId, logDate: today, weightLb, measuredAt: sentAt });
+    logger.info("Logged a weigh-in");
+    return { type: "weighInLogged", weightLb, agentText };
   }
 
   async function saveFoodEntries(
@@ -395,12 +416,17 @@ type MessageContext = {
   isFirstLogToday: boolean;
 };
 
-type SavedReply = Extract<Reply, { type: "foodLogged" | "setupStarted" | "profileUpdated" | "agentText" }>;
+type SavedReply = Extract<
+  Reply,
+  { type: "foodLogged" | "weighInLogged" | "setupStarted" | "profileUpdated" | "agentText" }
+>;
 
 function exchangeReplyOf(reply: SavedReply): ExchangeReply {
   switch (reply.type) {
     case "foodLogged":
       return { logged: reply.logged, text: reply.agentText };
+    case "weighInLogged":
+      return { logged: [], weighIn: { weightLb: reply.weightLb }, text: reply.agentText };
     case "setupStarted":
       return { logged: [], setup: { saved: [], asked: reply.question?.missing ?? [] }, text: "" };
     case "profileUpdated": {

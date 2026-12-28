@@ -259,8 +259,8 @@ As the owner, I want to say *"switch me to a cut at 1 lb a week"*, so that my ta
 
 ### M3.6 Log my morning weight
 As the owner, I want to say *"182.4 this morning"*, so that the app can track my trend.
-- [ ] `log_weight` stores the value in lb; a second weigh-in the same day replaces the first
-- [ ] A wrong weigh-in is fixed by sending the right one; there is no undo for weigh-ins
+- [x] `log_weight` stores the value in lb; a second weigh-in the same day replaces the first
+- [x] A wrong weigh-in is fixed by sending the right one; there is no undo for weigh-ins
 
 *PRD: U5, FR-15, FR-16*
 

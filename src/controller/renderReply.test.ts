@@ -14,6 +14,18 @@ describe("renderReply", () => {
     );
   });
 
+  it("shows a weigh-in in lb and kg, after the transcript", () => {
+    expect(
+      renderReply({ type: "weighInLogged", transcript: "182.4 this morning", weightLb: 182.4, agentText: "" }),
+    ).toBe('🎤 "182.4 this morning"\n\n⚖️ 182.4 lb (82.7 kg)');
+  });
+
+  it("puts the agent's text, HTML-escaped, after a weigh-in", () => {
+    expect(renderReply({ type: "weighInLogged", weightLb: 180, agentText: "<ok>" })).toBe(
+      "⚖️ 180 lb (81.6 kg)\n\n&lt;ok&gt;",
+    );
+  });
+
   it("puts the transcript before the food log", () => {
     const reply = renderReply({
       type: "foodLogged",

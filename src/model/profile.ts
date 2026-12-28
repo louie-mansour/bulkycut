@@ -72,7 +72,7 @@ export function applyProfileUpdate(
   const { birthDate, heightCm, weightLb, goal, timeZone } = details;
   if (birthDate !== undefined && !isWithin(ageOn(today, birthDate), PROFILE_LIMITS.age)) reject("birthDate", "outOfRange");
   if (heightCm !== undefined && !isWithin(heightCm, PROFILE_LIMITS.heightCm)) reject("heightCm", "outOfRange");
-  if (weightLb !== undefined && !isWithin(weightLb, PROFILE_LIMITS.weightLb)) reject("weightLb", "outOfRange");
+  if (weightLb !== undefined && !isAllowedWeight(weightLb)) reject("weightLb", "outOfRange");
 
   if (goal !== undefined && (goal !== profile.goal || profile.targetRatePctPerWeek === undefined)) {
     changes.targetRatePctPerWeek = DEFAULT_TARGET_RATES[goal];
@@ -105,6 +105,10 @@ export function nextSetupQuestion(profile: Profile): SetupQuestion | undefined {
     if (missing.length > 0) return { group, missing, wholeGroup: missing.length === fields.length };
   }
   return undefined;
+}
+
+export function isAllowedWeight(weightLb: number): boolean {
+  return isWithin(weightLb, PROFILE_LIMITS.weightLb);
 }
 
 export function ageOn(today: string, birthDate: string): number {

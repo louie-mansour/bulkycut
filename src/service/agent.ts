@@ -44,9 +44,10 @@ export type Exchange = {
   reply: ExchangeReply;
 };
 
-// Code replied with the logged entries and the setup details, and the agent with the text.
+// Code replied with the logged entries, the weigh-in and the setup details, and the agent with the text.
 export type ExchangeReply = {
   logged: ExchangeEntry[];
+  weighIn?: { weightLb: number };
   setup?: { saved: ProfileField[]; asked: ProfileField[] };
   text: string;
 };
@@ -59,6 +60,7 @@ export type ExchangeEntry = Pick<
 export type AgentResponse = {
   text: string;
   foodEntries: FoodEntry[];
+  weighIn?: { weightLb: number };
   profileUpdate?: ProfileUpdate;
 };
 
@@ -127,13 +129,17 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
     llm.complete({
       system: SYSTEM_PROMPT,
       userMessage: userMessageFor(request),
-      tools: [LOG_FOOD_ENTRIES_TOOL, UPDATE_PROFILE_TOOL],
+      tools: [LOG_FOOD_ENTRIES_TOOL, LOG_WEIGHT_TOOL, UPDATE_PROFILE_TOOL],
     }),
   );
+  // Parallel tool calls are turned off, and a reply can only cover one kind of tool until M3.10.
+  const calledTools = new Set(llmResponse.toolCalls.map(({ name }) => name));
+  if (calledTools.size > 1) throw new AgentError(`Claude called several tools in one response: ${[...calledTools].join(", ")}`);
 
   const { message } = request;
   const entries: LogFoodEntry[] = [];
   let { text } = llmResponse;
+  let weighIn: AgentResponse["weighIn"];
   let profileUpdate: ProfileUpdate | undefined;
   for (const toolCall of llmResponse.toolCalls) {
     switch (toolCall.name) {
@@ -143,6 +149,9 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
         if (input.has_profile_details) text = [text, PROFILE_DETAILS_NOT_SAVED].filter((line) => line !== "").join("\n");
         break;
       }
+      case LOG_WEIGHT_TOOL.name:
+        weighIn = { weightLb: parseLogWeight(toolCall.input) };
+        break;
       case UPDATE_PROFILE_TOOL.name:
         ({ profileUpdate, question: text } = parseProfileUpdate(toolCall.input));
         break;
@@ -150,11 +159,11 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
         throw new AgentError(`Claude called an unknown tool: ${toolCall.name}`);
     }
   }
-  if (entries.length > 0 && profileUpdate) throw new AgentError("Claude logged food and updated the profile in one response");
   return {
     response: {
       text,
       foodEntries: entries.map(foodEntryFrom),
+      ...(weighIn && { weighIn }),
       ...(profileUpdate && { profileUpdate }),
     },
     unloggedWords: findUnloggedWords(entries, message),
@@ -163,9 +172,9 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
 
 // Claude can make only one tool call per message, so food wins until mixed messages are handled (M3.10).
 const PROFILE_DETAILS_NOT_SAVED =
-  "I only logged the food. Please send your profile details again in a separate message.";
+  "I only logged the food. Please send your weight or profile details again in a separate message.";
 
-const SYSTEM_PROMPT = `You are Bulky-Cut, a Telegram bot that logs what the user eats and keeps their profile.
+const SYSTEM_PROMPT = `You are Bulky-Cut, a Telegram bot that logs what the user eats and weighs, and keeps their profile.
 
 When the user tells you what they ate, call log_food_entries once, with every food item in that one call.
 - One message can describe a whole meal or several meals ("breakfast was eggs and toast, and for a snack I had an apple"). Log each food or drink as its own entry, with its own quantity, unit, meal_type and log_date.
@@ -190,7 +199,13 @@ You're given today's entries with their IDs, and the last few exchanges with the
 Code replies with each item, its macros, today's totals and the assumptions, so don't repeat them. Add text only when it helps, in one short line.
 Ask a follow-up question only when no reasonable estimate is possible because you can't tell what the food is or roughly how much ("I had some of that", "I ate"). Then don't call the tool: ask one short question instead. Never ask about details you can assume.
 
-When the user gives or corrects details about themselves, their goal or when they want messages, call update_profile once, with every detail the current message gives.
+When the user gives their body weight and no profile details ("182.4 this morning", "weighed in at 180", or just "182.4"), call log_weight once. If setup is asking for their current weight, call update_profile instead.
+- weight is in the units the user used, with one item per unit: "12 stone 4" is 12 stone and 4 lb. If they don't name the unit, use the one that puts it near their current weight in the profile: for someone at 180 lb, "81.5" is kg and "179" is lb.
+- A correction is a new weigh-in that replaces today's: after a weigh-in, "no, 181.4" or "I meant 181.4" is log_weight with 181.4.
+- Only today's weight can be logged, and a weigh-in can't be deleted. If they give a weight for another day, or ask to undo or remove a weigh-in, don't call a tool: say so in one short line, and that sending today's weight again replaces it.
+- Code replies with the weight, so don't add text.
+
+When the user gives or corrects details about themselves, their goal or when they want messages, call update_profile once, with every detail the current message gives, including their current weight.
 - Never guess a detail, and never repeat one from the profile that the user didn't mention. A short message such as "moderate, bulk" or "180" answers what setup is asking for.
 - Height and weight values are plain numbers in the units the user used. "5 foot 11" is height_ft 5 and height_in 11, and "12 stone 4" is weight_stone 12 and weight_lb 4. If they don't name the unit, use the likely one: a weight of 80 is kg and 180 is lb; a height of 180 is cm and "5 11" is 5 ft 11 in.
 - Only their current weight counts, not a past or goal weight.
@@ -203,12 +218,15 @@ When the user gives or corrects details about themselves, their goal or when the
 - daily_summary_time is HH:MM on the 24-hour clock. An evening hour is after noon: a summary "at 9" is 21:00.
 - weekly_checkin_day is a lowercase weekday, such as "monday".
 - question is only for what these rules say to ask, and "" otherwise. Code replies with what was saved and asks the next setup question, so don't write either, and don't add text.
-- If the message gives both food and profile details, call only log_food_entries, with has_profile_details true.`;
+
+If the message gives food as well as their body weight or profile details, call only log_food_entries, with has_profile_details true.`;
 
 const logFoodEntriesInput = z.object({
   has_profile_details: z
     .boolean()
-    .describe("true only when the current message also gives details for update_profile, such as their height or goal"),
+    .describe(
+      "true only when the current message also gives their body weight or details for update_profile, such as their height or goal",
+    ),
   entries: z
     .array(
       z.object({
@@ -240,6 +258,16 @@ const LOG_FOOD_ENTRIES_TOOL: LlmTool = {
   name: "log_food_entries",
   description: "Log every food item the user ate, with per-100 g nutrition values. Call once per message.",
   inputSchema: toolInputSchema(logFoodEntriesInput),
+};
+
+const logWeightInput = z.object({
+  weight: z.array(z.object({ unit: z.enum(["lb", "kg", "stone"]), value: boundedDecimal() })).min(1),
+});
+
+const LOG_WEIGHT_TOOL: LlmTool = {
+  name: "log_weight",
+  description: "Log the user's body weight today, replacing any earlier weigh-in today.",
+  inputSchema: toolInputSchema(logWeightInput),
 };
 
 const profileDetails = z
@@ -338,11 +366,12 @@ function recentExchangesSection(exchanges: Exchange[], timeZone: string): string
   return ["Recent exchanges, oldest first:", ...blocks].join("\n");
 }
 
-function botReply({ logged, setup, text }: ExchangeReply): string {
+function botReply({ logged, weighIn, setup, text }: ExchangeReply): string {
   const lines = logged.map(
     (entry) =>
       `Logged ${entry.mealType} on ${entry.logDate}: ${entry.foodName}, ${entry.quantity} ${entry.unit} (${Math.round(entry.grams)} g), ${Math.round(entry.calories)} kcal${entry.assumptions ? `. ${entry.assumptions}` : ""}`,
   );
+  if (weighIn) lines.push(`Logged weigh-in: ${roundToTenth(weighIn.weightLb)} lb`);
   if (setup && setup.saved.length > 0) lines.push(`Saved to the profile: ${fieldNames(setup.saved)}`);
   if (text !== "") lines.push(text);
   if (setup && setup.asked.length > 0) lines.push(`Asked for: ${fieldNames(setup.asked)}`);
@@ -356,6 +385,15 @@ function fieldNames(fields: ProfileField[]): string {
 function parseLogFoodEntries(input: unknown): z.infer<typeof logFoodEntriesInput> {
   const parsed = logFoodEntriesInput.safeParse(input);
   if (!parsed.success) throw new AgentError(`Claude sent invalid log_food_entries input: ${z.prettifyError(parsed.error)}`);
+  return parsed.data;
+}
+
+function parseLogWeight(input: unknown): number {
+  const parsed = logWeightInput
+    .transform(({ weight }) => weightLbFrom(Object.fromEntries(weight.map(({ unit, value }) => [unit, value]))))
+    .pipe(z.number())
+    .safeParse(input);
+  if (!parsed.success) throw new AgentError(`Claude sent invalid log_weight input: ${z.prettifyError(parsed.error)}`);
   return parsed.data;
 }
 

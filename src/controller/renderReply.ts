@@ -2,12 +2,15 @@ import type { Reply } from "../service/messageService.js";
 import { renderFoodLogReply } from "./foodLogReply.js";
 import { renderProfileReply, renderSetupStartedReply } from "./setupReply.js";
 import { escapeHtml } from "./telegramHtml.js";
+import { renderWeighInReply } from "./weighInReply.js";
 
 // Renders a reply in Telegram HTML, to be sent with `parse_mode: "HTML"`.
 export function renderReply(reply: Reply): string {
   switch (reply.type) {
     case "foodLogged":
       return withTranscript(reply.transcript, renderFoodLogReply(reply));
+    case "weighInLogged":
+      return withTranscript(reply.transcript, renderWeighInReply(reply.weightLb, reply.agentText));
     case "setupStarted":
       return renderSetupStartedReply(reply.profile, reply.question);
     case "profileUpdated":
