@@ -286,8 +286,8 @@ As the owner, I want to say *"make that 3 slices"* or *"remove the shrimp"*, so 
 
 ### M3.9 Ask questions about my data
 As the owner, I want to ask *"how much protein do I have left?"* or *"what did I eat yesterday?"*, so that I can plan.
-- [ ] `get_summary` covers today's totals and what's left, a past day, the last 7 days, and the weight trend
-- [ ] All numbers in the answer come from code, not from the AI
+- [x] `get_summary` covers today's totals and what's left, a past day, the last 7 days, and the weight trend
+- [x] All numbers in the answer come from code, not from the AI
 
 *PRD: U6, FR-17*
 

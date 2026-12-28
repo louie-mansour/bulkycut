@@ -234,6 +234,7 @@ describe("telegram bot", () => {
             name: "log_food_entries",
             input: {
               has_profile_details: false,
+              has_unanswered_question: false,
               entries: [
                 {
                   user_words: "Cottage cheese 2%",

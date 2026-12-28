@@ -187,6 +187,27 @@ describe("food_entries (Postgres)", () => {
     );
   });
 
+  dbTest("answers a question from the saved entries, and stores what it showed", async ({ db }) => {
+    const question = { topic: "day_foods", log_date: "2026-12-21", nutrient: "all" };
+    const llm = llmReplying(logCottageCheese(), toolCall("get_summary", question), { text: "Sure.", toolCalls: [] });
+    const { bot, calls, completed } = testBot({ db, llm });
+
+    for (const [index, message] of ["cottage cheese 2%", "what did I eat on Monday?", "thanks"].entries()) {
+      await bot.handleUpdate(textMessage(OWNER_ID, message, { updateId: index + 1, sentAt: new Date() }));
+    }
+
+    expect(calls[1]!.payload).toMatchObject({
+      text: expect.stringContaining("• Cottage cheese 2% · 200 g\n\u00a0\u00a0\u00a0162 kcal · P 24 · C 9 · F 4"),
+    });
+    const [, stored] = await db.select().from(incomingMessages).orderBy(incomingMessages.id);
+    expect(stored!.reply).toEqual({
+      logged: [],
+      summary: { topic: "day_foods", logDate: "2026-12-21", nutrient: "all" },
+      text: "",
+    });
+    expect(completed.at(-1)!.userMessage).toContain("Showed the foods logged on 2026-12-21");
+  });
+
   dbTest("stores nothing when handling fails, so its resend is processed", async ({ db }) => {
     let attempts = 0;
     const flakyLlm: LlmClient = {
@@ -233,6 +254,7 @@ function logCottageCheese(): LlmResponse {
         name: "log_food_entries",
         input: {
           has_profile_details: false,
+          has_unanswered_question: false,
           entries: [
             {
               user_words: "Cottage cheese 2%",

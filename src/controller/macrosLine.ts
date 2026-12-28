@@ -21,10 +21,10 @@ export function caloriesText(eaten: number, target?: number): string {
   return `${formatAmount(eaten, target)} kcal`;
 }
 
-function formatAmount(eaten: number, target: number | undefined): string {
+export function formatAmount(eaten: number, target: number | undefined): string {
   return target === undefined ? formatWhole(eaten) : `${formatWhole(eaten)} / ${formatWhole(target)}`;
 }
 
-function formatWhole(value: number): string {
+export function formatWhole(value: number): string {
   return Math.round(value).toLocaleString("en-US");
 }

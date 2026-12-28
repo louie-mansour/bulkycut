@@ -21,6 +21,7 @@ import {
   type ProfileUpdate,
   type TargetRate,
 } from "../model/profile.js";
+import { SUMMARY_NUTRIENTS, SUMMARY_TOPICS, type SummaryRequest } from "../model/summary.js";
 import { heightCmFrom, weightLbFrom } from "../model/units.js";
 
 export type AgentRequest = {
@@ -57,6 +58,7 @@ export type ExchangeReply = {
     // Only when an entry to correct wasn't clear: the ones the user was asked to choose from, if there were any.
     candidates?: (ExchangeEntry & { id: number })[];
   };
+  summary?: SummaryRequest;
   text: string;
 };
 
@@ -71,6 +73,7 @@ export type AgentResponse = {
   weighIn?: { weightLb: number };
   profileUpdate?: ProfileUpdate;
   corrections?: Correction[];
+  summaryRequest?: SummaryRequest;
 };
 
 export type Correction = { type: "edit"; target: EntryTarget; edit: FoodEntryEdit } | { type: "delete"; target: EntryTarget };
@@ -142,7 +145,14 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
     llm.complete({
       system: SYSTEM_PROMPT,
       userMessage: userMessageFor(request),
-      tools: [LOG_FOOD_ENTRIES_TOOL, EDIT_ENTRY_TOOL, DELETE_ENTRY_TOOL, LOG_WEIGHT_TOOL, UPDATE_PROFILE_TOOL],
+      tools: [
+        LOG_FOOD_ENTRIES_TOOL,
+        EDIT_ENTRY_TOOL,
+        DELETE_ENTRY_TOOL,
+        LOG_WEIGHT_TOOL,
+        UPDATE_PROFILE_TOOL,
+        GET_SUMMARY_TOOL,
+      ],
     }),
   );
   // Parallel tool calls are turned off, and a reply can only cover one kind of tool until M3.10.
@@ -155,12 +165,14 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
   let weighIn: AgentResponse["weighIn"];
   let profileUpdate: ProfileUpdate | undefined;
   let corrections: Correction[] | undefined;
+  let summaryRequest: SummaryRequest | undefined;
   for (const toolCall of llmResponse.toolCalls) {
     switch (toolCall.name) {
       case LOG_FOOD_ENTRIES_TOOL.name: {
         const input = parseLogFoodEntries(toolCall.input);
         entries.push(...withoutRepeats(input.entries, message));
         if (input.has_profile_details) text = withLine(text, PROFILE_DETAILS_NOT_SAVED);
+        if (input.has_unanswered_question) text = withLine(text, QUESTION_NOT_ANSWERED);
         break;
       }
       case EDIT_ENTRY_TOOL.name:
@@ -171,12 +183,22 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
         if (parsed.hasOtherRequests) text = withLine(text, OTHER_REQUESTS_NOT_HANDLED);
         break;
       }
-      case LOG_WEIGHT_TOOL.name:
-        weighIn = { weightLb: parseLogWeight(toolCall.input) };
+      case LOG_WEIGHT_TOOL.name: {
+        const { weightLb, hasUnansweredQuestion } = parseLogWeight(toolCall.input);
+        weighIn = { weightLb };
+        if (hasUnansweredQuestion) text = withLine(text, QUESTION_NOT_ANSWERED);
         break;
+      }
       case UPDATE_PROFILE_TOOL.name:
         ({ profileUpdate, question: text } = parseProfileUpdate(toolCall.input));
         break;
+      case GET_SUMMARY_TOOL.name: {
+        const parsed = parseGetSummary(toolCall.input);
+        ({ summaryRequest } = parsed);
+        // Claude's own text is dropped, because it could give numbers that code didn't work out.
+        text = parsed.hasOtherRequests ? OTHER_REQUESTS_NOT_HANDLED : "";
+        break;
+      }
       default:
         throw new AgentError(`Claude called an unknown tool: ${toolCall.name}`);
     }
@@ -188,6 +210,7 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
       ...(weighIn && { weighIn }),
       ...(profileUpdate && { profileUpdate }),
       ...(corrections && { corrections }),
+      ...(summaryRequest && { summaryRequest }),
     },
     unloggedWords: findUnloggedWords(entries, message),
   };
@@ -197,6 +220,7 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
 // everything else, and food over profile details.
 const PROFILE_DETAILS_NOT_SAVED =
   "I only logged the food. Please send your weight or profile details again in a separate message.";
+const QUESTION_NOT_ANSWERED = "I didn't get to your question. Please send it again in a separate message.";
 const OTHER_REQUESTS_NOT_HANDLED = "I only handled part of that message. Please send the rest again in a separate message.";
 
 const SYSTEM_PROMPT = `You are Bulky-Cut, a Telegram bot that logs what the user eats and weighs, and keeps their profile.
@@ -258,6 +282,21 @@ When the user gives or corrects details about themselves, their goal or when the
 - weekly_checkin_day is a lowercase weekday, such as "monday".
 - question is only for what these rules say to ask, and "" otherwise. Code replies with what was saved and asks the next setup question, so don't write either, and don't add text.
 
+When the user asks about their own logged food, targets or weight ("how much protein do I have left?", "what did I eat yesterday?", "how was my week?", "how's my weight going?"), call get_summary once. Code replies with the answer, so don't add text.
+- Never answer such a question yourself, even when today's entries or the recent exchanges seem to hold the answer: every number must come from code.
+- topic is what they want to see:
+  - day_totals is how much they had on one day, their targets, or what's left today: "how am I doing?", "can I still have 500 calories?".
+  - day_foods is which foods they had on one day: "what did I have for lunch?".
+  - last_7_days is the past week, or their average.
+  - weight_trend is their weight, their trend or whether they're on pace.
+- log_date is the day they ask about, worked out as for food, and today's log_date if they don't name one.
+- nutrient is the one they ask about, and "all" if they name none or several.
+- A short follow-up asks the last question again with one thing changed: after "how much protein did I have yesterday?", "and today?" is protein for today.
+- get_summary can't show anything else, such as last month or a weigh-in from another day. If they ask for that, don't call a tool: say in one short line what you can show instead, without any numbers.
+
+If the message says what they ate and also asks what's left or how they're doing today, call only log_food_entries, with has_unanswered_question false: its reply shows today's totals.
+If the message gives their weight and also asks about their weight or trend, call only log_weight, with has_unanswered_question false: its reply shows the trend.
+If the message logs food or weight and asks any other question about their data, such as what they ate yesterday, log it, with has_unanswered_question true.
 If the message gives food as well as their body weight or profile details, call only log_food_entries, with has_profile_details true.
 If the message corrects or removes logged food and also asks for something else, such as logging another food, call only edit_entry or delete_entry, with has_other_requests true. If it both changes and removes entries, call only edit_entry, with has_other_requests true.`;
 
@@ -267,6 +306,7 @@ const logFoodEntriesInput = z.object({
     .describe(
       "true only when the current message also gives their body weight or details for update_profile, such as their height or goal",
     ),
+  has_unanswered_question: hasUnansweredQuestion("today's totals or how much of a nutrient is left today"),
   entries: z
     .array(
       z.object({
@@ -340,6 +380,14 @@ function hasOtherRequests(example: string) {
     .describe(`true only when the current message also asks for something this call can't do, such as ${example}`);
 }
 
+function hasUnansweredQuestion(answered: string) {
+  return z
+    .boolean()
+    .describe(
+      `false when the current message asks nothing, or asks only about ${answered}, which the reply to this call already shows. true only when it also asks about something else in their data, such as what they ate on another day`,
+    );
+}
+
 // A list of changes for the same reason as updateProfileInput's details.
 const changeList = z.array(z.object({ field: entryChanges.keyof(), value: z.string().min(1) })).min(1);
 
@@ -370,6 +418,7 @@ const DELETE_ENTRY_TOOL: LlmTool = {
 };
 
 const logWeightInput = z.object({
+  has_unanswered_question: hasUnansweredQuestion("their weight, trend or pace"),
   weight: z.array(z.object({ unit: z.enum(["lb", "kg", "stone"]), value: boundedDecimal() })).min(1),
 });
 
@@ -411,6 +460,19 @@ const UPDATE_PROFILE_TOOL: LlmTool = {
   name: "update_profile",
   description: "Save the profile details the current message gives. List only those details.",
   inputSchema: toolInputSchema(updateProfileInput),
+};
+
+const getSummaryInput = z.object({
+  has_other_requests: hasOtherRequests("a second question about another day or topic"),
+  topic: z.enum(SUMMARY_TOPICS),
+  log_date: z.iso.date().describe("YYYY-MM-DD; today's log_date unless the user names another day"),
+  nutrient: z.enum(SUMMARY_NUTRIENTS),
+});
+
+const GET_SUMMARY_TOOL: LlmTool = {
+  name: "get_summary",
+  description: "Show the user their own logged food, what's left of today's targets, their last 7 days or their weight trend.",
+  inputSchema: toolInputSchema(getSummaryInput),
 };
 
 // Yesterday is given rather than left to Claude, because just after midnight the clock date is a day ahead of today's
@@ -472,12 +534,13 @@ function recentExchangesSection(exchanges: Exchange[], timeZone: string): string
   return ["Recent exchanges, oldest first:", ...blocks].join("\n");
 }
 
-function botReply({ logged, weighIn, setup, correction, text }: ExchangeReply): string {
+function botReply({ logged, weighIn, setup, correction, summary, text }: ExchangeReply): string {
   const lines = logged.map(
     (entry) => `Logged ${mealAndFood(entry)}${entry.assumptions ? `. ${entry.assumptions}` : ""}`,
   );
   if (correction) lines.push(...correctionLines(correction));
   if (weighIn) lines.push(`Logged weigh-in: ${roundToTenth(weighIn.weightLb)} lb`);
+  if (summary) lines.push(summaryLine(summary));
   if (setup && setup.saved.length > 0) lines.push(`Saved to the profile: ${fieldNames(setup.saved)}`);
   if (text !== "") lines.push(text);
   if (setup && setup.asked.length > 0) lines.push(`Asked for: ${fieldNames(setup.asked)}`);
@@ -494,6 +557,19 @@ function correctionLines({ edited, deleted, candidates }: NonNullable<ExchangeRe
     lines.push("Asked which of these entries they meant:", ...candidates.map((entry) => `- #${entry.id} ${mealAndFood(entry)}`));
   }
   return lines;
+}
+
+function summaryLine({ topic, logDate, nutrient }: SummaryRequest): string {
+  switch (topic) {
+    case "day_totals":
+      return `Showed the totals of ${logDate} (nutrient: ${nutrient})`;
+    case "day_foods":
+      return `Showed the foods logged on ${logDate}`;
+    case "last_7_days":
+      return `Showed the last 7 days (nutrient: ${nutrient})`;
+    case "weight_trend":
+      return "Showed the weight trend";
+  }
 }
 
 function mealAndFood(entry: ExchangeEntry): string {
@@ -613,10 +689,13 @@ function checkShownIds(corrections: Correction[], { todayEntries, recentExchange
   }
 }
 
-function parseLogWeight(input: unknown): number {
+function parseLogWeight(input: unknown): { weightLb: number; hasUnansweredQuestion: boolean } {
   const parsed = logWeightInput
-    .transform(({ weight }) => weightLbFrom(Object.fromEntries(weight.map(({ unit, value }) => [unit, value]))))
-    .pipe(z.number())
+    .transform(({ weight, has_unanswered_question }) => ({
+      weightLb: weightLbFrom(Object.fromEntries(weight.map(({ unit, value }) => [unit, value]))),
+      hasUnansweredQuestion: has_unanswered_question,
+    }))
+    .pipe(z.object({ weightLb: z.number(), hasUnansweredQuestion: z.boolean() }))
     .safeParse(input);
   if (!parsed.success) throw new AgentError(`Claude sent invalid log_weight input: ${z.prettifyError(parsed.error)}`);
   return parsed.data;
@@ -652,6 +731,13 @@ function parseProfileUpdate(input: unknown): { profileUpdate: ProfileUpdate | un
   const isEmpty = Object.values(profileUpdate).every((value) => value === undefined);
   if (isEmpty && question === "") throw new AgentError("Claude sent an empty update_profile input");
   return { profileUpdate: isEmpty ? undefined : profileUpdate, question };
+}
+
+function parseGetSummary(input: unknown): { summaryRequest: SummaryRequest; hasOtherRequests: boolean } {
+  const parsed = getSummaryInput.safeParse(input);
+  if (!parsed.success) throw new AgentError(`Claude sent invalid get_summary input: ${z.prettifyError(parsed.error)}`);
+  const { topic, log_date, nutrient, has_other_requests } = parsed.data;
+  return { summaryRequest: { topic, logDate: log_date, nutrient }, hasOtherRequests: has_other_requests };
 }
 
 function foodEntryFrom(entry: LogFoodEntry): FoodEntry {

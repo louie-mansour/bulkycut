@@ -61,10 +61,11 @@ function storedMessageFrom(row: StoredMessageRow): StoredMessage {
   };
 }
 
-function exchangeReplyFrom({ logged, weighIn, setup, correction, text }: ReplyJson): ExchangeReply {
+function exchangeReplyFrom({ logged, weighIn, setup, correction, summary, text }: ReplyJson): ExchangeReply {
   return {
     logged: logged.map(exchangeEntryFrom),
     ...(weighIn && { weighIn }),
+    ...(summary && { summary }),
     ...(setup && { setup }),
     ...(correction && {
       correction: {
@@ -83,9 +84,10 @@ function exchangeEntryFrom(entry: EntryJson): ExchangeEntry {
   return { ...entry, assumptions: entry.assumptions ?? undefined };
 }
 
-function replyJsonFrom({ logged, weighIn, setup, correction, text }: ExchangeReply): ReplyJson {
+function replyJsonFrom({ logged, weighIn, setup, correction, summary, text }: ExchangeReply): ReplyJson {
   return {
     ...(weighIn && { weighIn }),
+    ...(summary && { summary }),
     ...(setup && { setup }),
     ...(correction && {
       correction: {

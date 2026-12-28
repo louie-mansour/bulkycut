@@ -31,6 +31,9 @@
 22. **Birth date, not age:** asked for and stored, so age stays right. It's never estimated from an age.
 23. **Profile limits:** age 18–100, height 120–230 cm, weight 70–700 lb, bulk up to 1% and cut up to 1.5% of body weight per week. A value outside them isn't saved, and the reply says why.
 
+## Resolved (M3.9, 2026-12-28)
+24. **Who answers questions about the user's data:** code. The agent's `get_summary` call only picks what to show (a day's totals, a day's foods, the last 7 days or the weight trend), and code renders it, for the same reasons as food-log replies (14). Any text the agent writes beside the call is dropped, so no number comes from the AI. The cost is that only those four things can be asked for (§12.3).
+
 ## Deferred to the design review before the relevant milestone
 - **M3–M4:** exact reply wording and formatting for weigh-ins, corrections, answers, summaries and check-ins (M1's is in §12.1).
 - **M5:** Railway setup and cron timing details.

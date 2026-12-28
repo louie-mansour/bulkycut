@@ -2,6 +2,7 @@ import { bigint, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, 
 import { GRAMS_SOURCES } from "../model/foodEntry.js";
 import { MEAL_TYPES, type MealType } from "../model/mealType.js";
 import { ACTIVITY_LEVELS, GOALS, SEXES, WEEKDAYS, type ProfileField } from "../model/profile.js";
+import type { SummaryRequest } from "../model/summary.js";
 import { TARGET_SOURCES } from "../model/targets.js";
 
 export const sex = pgEnum("sex", SEXES);
@@ -144,6 +145,8 @@ export type ReplyJson = {
   setup?: { saved: ProfileField[]; asked: ProfileField[] };
   // Only in replies to a correction.
   correction?: { edited: EntryJson[]; deleted: EntryJson[]; candidates?: (EntryJson & { id: number })[] };
+  // Only in replies to a question about the user's data.
+  summary?: SummaryRequest;
   logged: EntryJson[];
 };
 

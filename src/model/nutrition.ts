@@ -31,6 +31,12 @@ export function sumNutrition(portions: Nutrition[]): Nutrition {
   );
 }
 
+export function averageNutrition(days: Nutrition[]): Nutrition | undefined {
+  if (days.length === 0) return undefined;
+  // Scaling a sum by 100 / n "grams" divides it by n.
+  return scaleToPortion(sumNutrition(days), 100 / days.length);
+}
+
 // Loose, because 4 kcal per gram of carbs overstates foods high in fibre, and low-calorie foods are mostly rounding.
 export function caloriesMatchMacros({ calories, proteinG, carbsG, fatG, alcoholG }: Nutrition): boolean {
   const fromMacros = 4 * proteinG + 4 * carbsG + 9 * fatG + 7 * alcoholG;

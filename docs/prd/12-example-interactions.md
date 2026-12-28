@@ -2,7 +2,7 @@
 
 ## 12.1 Food-log replies (settled in the M1 design review, 2026-12-21; undo dropped 2026-12-23)
 
-**How a reply is built: one AI call.** The agent's single response holds its tool call (`log_food_entries`) and, optionally, a short text. Code runs the tool, renders the reply from the rows it just saved, adds the agent's text, and sends it. The tool result is not sent back to Claude for a second turn. A response that calls only this tool ends the agent loop. Tools whose result the agent must read (`get_summary`, M3) still take a second turn.
+**How a reply is built: one AI call.** The agent's single response holds its tool call (`log_food_entries`) and, optionally, a short text. Code runs the tool, renders the reply from the rows it just saved, adds the agent's text, and sends it. The tool result is not sent back to Claude for a second turn. Every tool works this way, `get_summary` included: the agent picks what to show, and code renders the answer, so no number in it comes from the AI (§12.3).
 
 **Rules**
 - **Parse mode:** Telegram HTML (`<b>`, `<i>`). Food names and agent text are HTML-escaped.
@@ -168,4 +168,34 @@ The end becomes `⚠️ off pace at +1.2/wk` outside the on-track band (§7.3), 
 > 🎤 *"The lunch one"*
 >
 > 🗑️ White rice removed (205 kcal). Yesterday: 2,435 / 3,100 kcal
+
+**Question**
+> 🎤 *"How much protein do I have left?"*
+>
+> **Protein left today:** 77 g
+> **Today:** 1,002 / 2,995 kcal · P 69 / 146 · C 98 / 453 · F 26 / 67
+
+> 🎤 *"How am I doing today?"*
+>
+> **Today:** 1,002 / 2,995 kcal · P 69 / 146 · C 98 / 453 · F 26 / 67
+> **Left:** 1,993 kcal · P 77 · C 355 · F 41
+
+> 🎤 *"How was my week?"*
+>
+> **Last 7 days**
+> Tue 15 Dec: 2,640 / 2,995 kcal · P 172 / 146
+> Wed 16 Dec: nothing logged
+> …
+> Today: 1,002 / 2,995 kcal · P 69 / 146
+>
+> **Daily average:** 2,710 kcal · P 151 · C 330 · F 82
+> *Over 5 logged days, not counting today.*
+
+> 🎤 *"How's my weight going?"*
+>
+> ⚖️ Last weigh-in yesterday: 182.4 lb (82.7 kg) · trend 181.6 (+0.4 vs. last week) · target +0.5/wk ✅ on pace
+
+- *"What did I eat yesterday?"* lists that day's entries as a food log does (§12.1), by meal, with the day's totals.
+- A value past its target reads `26 over` instead of what's left. What's left is shown only for today.
+- The 7 days end today. The average leaves out today, which isn't over yet, and days with nothing logged.
 

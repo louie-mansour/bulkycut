@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Profile } from "./profile.js";
-import { bmr, calculateTargets, tdee } from "./targets.js";
+import { bmr, calculateTargets, remainingTargets, tdee } from "./targets.js";
 
 const TODAY = "2026-12-28";
 
@@ -99,6 +99,18 @@ describe("calculateTargets", () => {
       expect(calculateTargets({ ...profile, [field]: undefined }, TODAY)).toBeUndefined();
     },
   );
+});
+
+describe("remainingTargets", () => {
+  it("subtracts the rounded values, going negative over target", () => {
+    expect(
+      remainingTargets(
+        { calories: 2000.4, proteinG: 150, carbsG: 200, fatG: 60 },
+        // 2000.4 − 500.6 would round to 1500, but the reply shows 2000 and 501.
+        { calories: 500.6, proteinG: 172, carbsG: 200, fatG: 10 },
+      ),
+    ).toEqual({ calories: 1499, proteinG: -22, carbsG: 0, fatG: 50 });
+  });
 });
 
 function targets(profile: Profile) {

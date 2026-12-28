@@ -1,4 +1,5 @@
 import type { Reply } from "../service/messageService.js";
+import { renderAnswerReply } from "./answerReply.js";
 import { renderCorrectionReply } from "./correctionReply.js";
 import { renderFoodLogReply } from "./foodLogReply.js";
 import { renderProfileReply, renderSetupStartedReply } from "./setupReply.js";
@@ -14,6 +15,8 @@ export function renderReply(reply: Reply): string {
       return withTranscript(reply.transcript, renderCorrectionReply(reply));
     case "weighInLogged":
       return withTranscript(reply.transcript, renderWeighInReply(reply));
+    case "questionAnswered":
+      return withTranscript(reply.transcript, renderAnswerReply(reply));
     case "setupStarted":
       return renderSetupStartedReply(reply.profile, reply.question);
     case "profileUpdated":

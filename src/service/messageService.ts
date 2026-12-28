@@ -4,8 +4,8 @@ import type { Logger } from "../logger/logger.js";
 import { timeStage } from "../logger/messageTrace.js";
 import { editFoodEntry, type FoodEntry } from "../model/foodEntry.js";
 import { areInterchangeable, matchFoodEntries, type FoodEntryDescription } from "../model/foodEntryMatch.js";
-import { logDateOf } from "../model/logDate.js";
-import { scaleToPortion, type Nutrition } from "../model/nutrition.js";
+import { lastDays, logDateOf } from "../model/logDate.js";
+import { averageNutrition, scaleToPortion, sumNutrition, type Nutrition } from "../model/nutrition.js";
 import {
   applyProfileUpdate,
   isAllowedWeight,
@@ -17,6 +17,7 @@ import {
   type ProfileUpdate,
   type SetupQuestion,
 } from "../model/profile.js";
+import type { SummaryNutrient, SummaryRequest } from "../model/summary.js";
 import { affectsTargets, areSameTargets, calculateTargets, type Targets } from "../model/targets.js";
 import { weightTrend, type WeightTrend } from "../model/weightTrend.js";
 import {
@@ -39,6 +40,7 @@ export type Reply =
   | ({ type: "foodLogged"; transcript?: string } & FoodLog)
   | ({ type: "entriesCorrected"; transcript?: string } & CorrectionLog)
   | ({ type: "weighInLogged"; transcript?: string } & WeighInLog)
+  | ({ type: "questionAnswered"; transcript?: string } & Answer)
   | { type: "setupStarted"; profile: Profile; question: SetupQuestion | undefined }
   | ({ type: "profileUpdated"; transcript?: string } & ProfileSave)
   | { type: "agentText"; transcript?: string; text: string }
@@ -53,6 +55,42 @@ export type WeighInLog = {
   trend: WeightTrend | undefined;
   targetRatePctPerWeek: number | undefined;
   agentText: string;
+};
+
+export type Answer = {
+  request: SummaryRequest;
+  summary: Summary;
+  today: string;
+  agentText: string;
+};
+
+export type Summary = DaySummary | WeekSummary | WeightSummary;
+
+export type DaySummary = {
+  topic: "day_totals" | "day_foods";
+  logDate: string;
+  nutrient: SummaryNutrient;
+  entries: LoggedEntry[];
+  // Undefined for a day from before the first targets.
+  targets: Targets | undefined;
+  // Empty once setup is finished.
+  missingProfileFields: ProfileField[];
+};
+
+export type WeekSummary = {
+  topic: "last_7_days";
+  nutrient: SummaryNutrient;
+  // Earliest first, ending today. A day without entries has no total.
+  days: { logDate: string; total: Nutrition | undefined; targets: Targets | undefined }[];
+  // Over the days with entries. Leaves out today, which isn't over yet.
+  average: { dayCount: number; nutrition: Nutrition } | undefined;
+};
+
+export type WeightSummary = {
+  topic: "weight_trend";
+  latestWeighIn: { logDate: string; weightLb: number } | undefined;
+  trend: WeightTrend | undefined;
+  targetRatePctPerWeek: number | undefined;
 };
 
 export type FoodLog = TouchedDays & {
@@ -231,6 +269,11 @@ export function createMessageService({
         }
         if (agentResponse.foodEntries.length > 0) {
           return await saveFoodEntries(transactionRepositories, context, agentResponse);
+        }
+        if (agentResponse.summaryRequest) {
+          const { summaryRequest: request, text: agentText } = agentResponse;
+          const summary = await summarize(transactionRepositories, context, request);
+          return { type: "questionAnswered", request, summary, today, agentText };
         }
         return { type: "agentText", text: agentResponse.text };
       });
@@ -459,23 +502,94 @@ export function createMessageService({
     return { matches: matchFoodEntries(dayEntries, target.description), dayEntries };
   }
 
+  async function summarize(
+    transactionRepositories: Repositories,
+    context: MessageContext,
+    { topic, logDate, nutrient }: SummaryRequest,
+  ): Promise<Summary> {
+    switch (topic) {
+      case "day_totals":
+      case "day_foods": {
+        const [targets] = await findDayTargets(transactionRepositories, context, [logDate]);
+        return {
+          topic,
+          logDate,
+          nutrient,
+          entries: await transactionRepositories.foodEntries.findByLogDates(context.userId, [logDate]),
+          targets,
+          missingProfileFields: missingProfileFields(context.profile),
+        };
+      }
+      case "last_7_days":
+        return await summarizeWeek(transactionRepositories, context, nutrient);
+      case "weight_trend":
+        return await summarizeWeight(transactionRepositories, context);
+    }
+  }
+
+  async function summarizeWeek(
+    transactionRepositories: Repositories,
+    context: MessageContext,
+    nutrient: SummaryNutrient,
+  ): Promise<WeekSummary> {
+    const { userId, today } = context;
+    const logDates = lastDays(today, 7);
+    const entries = await transactionRepositories.foodEntries.findByLogDates(userId, logDates);
+    const dayTargets = await findDayTargets(transactionRepositories, context, logDates);
+    const days = logDates.map((logDate) => {
+      const dayEntries = entries.filter((entry) => entry.logDate === logDate);
+      return {
+        logDate,
+        total: dayEntries.length === 0 ? undefined : sumNutrition(dayEntries),
+        targets: dayTargets.find((targets) => targets.logDate === logDate),
+      };
+    });
+    const finishedTotals = days.flatMap(({ logDate, total }) => (total && logDate !== today ? [total] : []));
+    const nutrition = averageNutrition(finishedTotals);
+    return {
+      topic: "last_7_days",
+      nutrient,
+      days,
+      average: nutrition && { dayCount: finishedTotals.length, nutrition },
+    };
+  }
+
+  async function summarizeWeight(
+    { weighIns }: Repositories,
+    { userId, today, profile }: MessageContext,
+  ): Promise<WeightSummary> {
+    return {
+      topic: "weight_trend",
+      latestWeighIn: await weighIns.findLatest(userId),
+      trend: weightTrend(await weighIns.findAll(userId), today),
+      targetRatePctPerWeek: profile.targetRatePctPerWeek,
+    };
+  }
+
   async function findTouchedDays(
     transactionRepositories: Repositories,
-    { userId, profile, today }: MessageContext,
+    context: MessageContext,
     entries: Pick<FoodEntry, "logDate">[],
   ): Promise<TouchedDays> {
     const touchedDays = [...new Set(entries.map((entry) => entry.logDate))].sort();
-    const dayEntries = await transactionRepositories.foodEntries.findByLogDates(userId, touchedDays);
-    // Creates them for a profile completed before targets existed.
-    const targets = await findOrCreateTargets(transactionRepositories, userId, profile, today);
     return {
       touchedDays,
-      dayEntries,
-      dayTargets: touchedDays.flatMap((logDate) => {
-        const inEffect = targets.find(({ effectiveFrom }) => effectiveFrom <= logDate);
-        return inEffect ? [{ ...inEffect, logDate }] : [];
-      }),
+      dayEntries: await transactionRepositories.foodEntries.findByLogDates(context.userId, touchedDays),
+      dayTargets: await findDayTargets(transactionRepositories, context, touchedDays),
     };
+  }
+
+  async function findDayTargets(
+    transactionRepositories: Repositories,
+    { userId, profile, today }: MessageContext,
+    logDates: string[],
+  ): Promise<TouchedDays["dayTargets"]> {
+    // Creates them for a profile completed before targets existed.
+    const targets = await findOrCreateTargets(transactionRepositories, userId, profile, today);
+    return logDates.flatMap((logDate) => {
+      const inEffect = targets.find(({ effectiveFrom }) => effectiveFrom <= logDate);
+      return inEffect ? [{ ...inEffect, logDate }] : [];
+    });
   }
 
   async function updateTargets(
@@ -554,7 +668,16 @@ type MessageContext = {
 
 type SavedReply = Extract<
   Reply,
-  { type: "foodLogged" | "entriesCorrected" | "weighInLogged" | "setupStarted" | "profileUpdated" | "agentText" }
+  {
+    type:
+      | "foodLogged"
+      | "entriesCorrected"
+      | "weighInLogged"
+      | "questionAnswered"
+      | "setupStarted"
+      | "profileUpdated"
+      | "agentText";
+  }
 >;
 
 function withoutRepeatedTargets(unresolved: UnresolvedTarget[]): UnresolvedTarget[] {
@@ -580,6 +703,8 @@ function exchangeReplyOf(reply: SavedReply): ExchangeReply {
     }
     case "weighInLogged":
       return { logged: [], weighIn: { weightLb: reply.weightLb }, text: reply.agentText };
+    case "questionAnswered":
+      return { logged: [], summary: reply.request, text: reply.agentText };
     case "setupStarted":
       return { logged: [], setup: { saved: [], asked: reply.question?.missing ?? [] }, text: "" };
     case "profileUpdated": {

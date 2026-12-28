@@ -80,7 +80,8 @@ describe("weigh-ins (Postgres)", () => {
       db,
       llm: {
         async complete() {
-          return { text: "", toolCalls: [{ name: "log_weight", input: { weight: [{ unit: "lb", value: values.shift()! }] } }] };
+          const input = { has_unanswered_question: false, weight: [{ unit: "lb", value: values.shift()! }] };
+          return { text: "", toolCalls: [{ name: "log_weight", input }] };
         },
       },
     });
@@ -174,7 +175,7 @@ describe("targets (Postgres)", () => {
     };
     const responses = [
       { name: "update_profile", input: { details: [{ field: "timezone", value: "America/Toronto" }], question: "" } },
-      { name: "log_food_entries", input: { has_profile_details: false, entries: [toast] } },
+      { name: "log_food_entries", input: { has_profile_details: false, has_unanswered_question: false, entries: [toast] } },
     ];
     const { bot, calls } = testBot({
       db,

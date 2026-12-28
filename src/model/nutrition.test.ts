@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caloriesMatchMacros, type Nutrition, scaleToPortion, sumNutrition } from "./nutrition.js";
+import { averageNutrition, caloriesMatchMacros, type Nutrition, scaleToPortion, sumNutrition } from "./nutrition.js";
 
 describe("scaleToPortion", () => {
   it("scales every per-100 g value by grams ÷ 100", () => {
@@ -82,6 +82,23 @@ describe("caloriesMatchMacros", () => {
     ["double", 520],
   ])("rejects a Big Mac with %s its calories", (_, calories) => {
     expect(caloriesMatchMacros({ calories, proteinG: 11.8, carbsG: 20.1, fatG: 15, alcoholG: 0 })).toBe(false);
+  });
+});
+
+describe("averageNutrition", () => {
+  it("averages every value over the days", () => {
+    expectCloseTo(
+      averageNutrition([
+        { calories: 2000, proteinG: 100, carbsG: 200, fatG: 60, alcoholG: 0 },
+        { calories: 2600, proteinG: 150, carbsG: 300, fatG: 80, alcoholG: 14 },
+        { calories: 2300, proteinG: 110, carbsG: 250, fatG: 70, alcoholG: 7 },
+      ])!,
+      { calories: 2300, proteinG: 120, carbsG: 250, fatG: 70, alcoholG: 7 },
+    );
+  });
+
+  it("gives none for no days", () => {
+    expect(averageNutrition([])).toBeUndefined();
   });
 });
 

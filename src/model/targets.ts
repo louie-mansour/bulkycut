@@ -43,6 +43,17 @@ export function areSameTargets(a: Targets, b: Targets): boolean {
   return a.calories === b.calories && a.proteinG === b.proteinG && a.carbsG === b.carbsG && a.fatG === b.fatG;
 }
 
+// Negative for what's over target. Rounded before subtracting, so it agrees with the whole numbers replies show.
+export function remainingTargets(targets: Targets, eaten: Targets): Targets {
+  const remaining = (field: keyof Targets) => Math.round(targets[field]) - Math.round(eaten[field]);
+  return {
+    calories: remaining("calories"),
+    proteinG: remaining("proteinG"),
+    carbsG: remaining("carbsG"),
+    fatG: remaining("fatG"),
+  };
+}
+
 // Calories burned in a day, activity included.
 export function tdee({ activityLevel, ...stats }: BodyStats & { activityLevel: ActivityLevel }, today: string): number {
   return bmr(stats, today) * ACTIVITY_FACTORS[activityLevel];

@@ -10,9 +10,7 @@ import { escapeHtml } from "./telegramHtml.js";
 // Renders the food-log reply in Telegram HTML, in the PRD §12.1 format.
 export function renderFoodLogReply(foodLog: FoodLog): string {
   const { logged, touchedDays, dayEntries, dayTargets, today, agentText, missingProfileFields } = foodLog;
-  const sections = mealGroups(logged).map((group) =>
-    [mealHeader(group.mealType, group.logDate, today), ...group.entries.flatMap(itemLines)].join("\n"),
-  );
+  const sections = mealSections(logged, today);
 
   sections.push(
     touchedDays
@@ -30,6 +28,12 @@ export function renderFoodLogReply(foodLog: FoodLog): string {
   if (agentText !== "") sections.push(escapeHtml(agentText));
   if (missingProfileFields) sections.push(renderSetupReminder(missingProfileFields));
   return sections.join("\n\n");
+}
+
+export function mealSections(entries: LoggedEntry[], today: string): string[] {
+  return mealGroups(entries).map((group) =>
+    [mealHeader(group.mealType, group.logDate, today), ...group.entries.flatMap(itemLines)].join("\n"),
+  );
 }
 
 const MEAL_HEADERS: Record<MealType, string> = {

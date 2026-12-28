@@ -15,6 +15,13 @@ export function previousDate(date: string): string {
   return day.toISOString().slice(0, 10);
 }
 
+// The last `count` days up to and including today, earliest first.
+export function lastDays(today: string, count: number): string[] {
+  const days = [today];
+  while (days.length < count) days.unshift(previousDate(days[0]!));
+  return days;
+}
+
 export function daysBetween(from: string, to: string): number {
   return (Date.parse(to) - Date.parse(from)) / MS_PER_DAY;
 }

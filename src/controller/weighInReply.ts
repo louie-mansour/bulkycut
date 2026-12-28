@@ -3,14 +3,18 @@ import type { WeighInLog } from "../service/messageService.js";
 import { formatDecimal, formatWeight } from "./setupReply.js";
 import { escapeHtml } from "./telegramHtml.js";
 
-export function renderWeighInReply({ weightLb, trend, targetRatePctPerWeek, agentText }: WeighInLog): string {
-  const parts = [`⚖️ ${formatWeight(weightLb)}`];
+export function renderWeighInReply({ agentText, ...weighInLog }: WeighInLog): string {
+  const weighIn = `⚖️ ${weightText(weighInLog)}`;
+  return agentText === "" ? weighIn : `${weighIn}\n\n${escapeHtml(agentText)}`;
+}
+
+export function weightText({ weightLb, trend, targetRatePctPerWeek }: Omit<WeighInLog, "agentText">): string {
+  const parts = [formatWeight(weightLb)];
   if (trend) {
     parts.push(trendText(trend));
     if (targetRatePctPerWeek !== undefined) parts.push(paceText(trend, targetRatePctPerWeek));
   }
-  const weighIn = parts.join(" · ");
-  return agentText === "" ? weighIn : `${weighIn}\n\n${escapeHtml(agentText)}`;
+  return parts.join(" · ");
 }
 
 function trendText({ weightLb, changeSinceLastWeekLb }: WeightTrend): string {

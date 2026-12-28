@@ -342,7 +342,7 @@ describe("messageService", () => {
       ["entries is a string", JSON.stringify([toast()])],
       ["it adds a filler entry with quantity 0", [toast(), toast({ quantity: 0, grams: 0.01 })]],
     ])("asks Claude again, saving only the second answer, when %s", async (_, entries) => {
-      const input = { has_profile_details: false, entries };
+      const input = { has_profile_details: false, has_unanswered_question: false, entries };
       const malformed = { text: "", toolCalls: [{ name: "log_food_entries", input }] };
       const messages = messageService({ earlierLlmResponses: [malformed], llmResponse: logFoodEntries(toast()) });
       const reply = await messages.service.handleIncomingMessage(incoming({ input: text("two slices of toast") }));
@@ -902,7 +902,12 @@ describe("messageService", () => {
     it("logs the food and asks for the details again when a message has both", async () => {
       const llmResponse: LlmResponse = {
         text: "",
-        toolCalls: [{ name: "log_food_entries", input: { has_profile_details: true, entries: [toast()] } }],
+        toolCalls: [
+          {
+            name: "log_food_entries",
+            input: { has_profile_details: true, has_unanswered_question: false, entries: [toast()] },
+          },
+        ],
       };
       const messages = messageService({ llmResponse });
       expect(
@@ -1018,6 +1023,122 @@ describe("messageService", () => {
         llmResponse: logWeight({ lb: "182.4" }),
       });
       expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({ type: "weighInLogged" });
+      expect(messages.completeCalls).toHaveLength(2);
+    });
+  });
+
+  describe("questions", () => {
+    it("answers with a day's entries and the targets in effect, dropping Claude's own text", async () => {
+      const messages = await loggedMessages([toast({ log_date: "2026-12-21" }), cottageCheese()], [
+        { ...getSummary({ nutrient: "protein" }), text: "You have 500 g left!" },
+      ]);
+      expect(await messages.send("how much protein do I have left?")).toStrictEqual({
+        type: "questionAnswered",
+        request: { topic: "day_totals", logDate: "2026-12-21", nutrient: "protein" },
+        summary: {
+          topic: "day_totals",
+          logDate: "2026-12-21",
+          nutrient: "protein",
+          entries: [
+            expect.objectContaining({ foodName: "Whole-wheat toast" }),
+            expect.objectContaining({ foodName: "Cottage cheese 2%" }),
+          ],
+          targets: expect.objectContaining({ calories: expect.closeTo(2995.1, 1) }),
+          missingProfileFields: [],
+        },
+        today: "2026-12-21",
+        agentText: "",
+      });
+      expect(messages.completeCalls).toHaveLength(2);
+      expect(messages.writesOutsideTransaction).toBe(0);
+    });
+
+    it("shows only the entries of the day asked about", async () => {
+      const messages = await loggedMessages([toast({ log_date: "2026-12-20" }), cottageCheese()], [
+        getSummary({ topic: "day_foods", log_date: "2026-12-20" }),
+      ]);
+      expect(await messages.send("what did I eat yesterday?")).toMatchObject({
+        summary: { topic: "day_foods", entries: [{ foodName: "Whole-wheat toast" }] },
+      });
+    });
+
+    it("shows the last 7 days, averaging the logged ones before today", async () => {
+      const messages = await loggedMessages(
+        [
+          toast({ log_date: "2026-12-14" }),
+          toast({ log_date: "2026-12-15" }),
+          toast({ log_date: "2026-12-20", grams: 128 }),
+          cottageCheese(),
+        ],
+        [getSummary({ topic: "last_7_days" })],
+      );
+      const reply = await messages.send("how was my week?");
+      expect(reply).toMatchObject({
+        summary: {
+          days: [
+            { logDate: "2026-12-15", total: { calories: 160 } },
+            { logDate: "2026-12-16", total: undefined },
+            { logDate: "2026-12-17", total: undefined },
+            { logDate: "2026-12-18", total: undefined },
+            { logDate: "2026-12-19", total: undefined },
+            { logDate: "2026-12-20", total: { calories: 320 } },
+            { logDate: "2026-12-21", total: { calories: 162 } },
+          ],
+          average: { dayCount: 2, nutrition: { calories: 240 } },
+        },
+      });
+    });
+
+    it("shows the last weigh-in with the trend", async () => {
+      const messages = messageService({ llmResponse: getSummary({ topic: "weight_trend" }) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        summary: {
+          topic: "weight_trend",
+          latestWeighIn: { logDate: "2026-12-01", weightLb: 182 },
+          trend: { weightLb: 182 },
+          targetRatePctPerWeek: 0.25,
+        },
+      });
+      expect(messages.savedWeighIns).toEqual([]);
+    });
+
+    it("tells Claude what an earlier question showed, so a follow-up makes sense", async () => {
+      const messages = await loggedMessages([toast(), cottageCheese()], [
+        getSummary({ log_date: "2026-12-20", nutrient: "protein" }),
+      ]);
+      await messages.send("how much protein did I have yesterday?");
+      await messages.send("and today?");
+      expect(messages.completeCalls.at(-1)!.userMessage).toContain(
+        "<bot>\nShowed the totals of 2026-12-20 (nutrient: protein)\n</bot>",
+      );
+    });
+
+    it("asks the user to resend what else the message asked for", async () => {
+      const messages = messageService({ llmResponse: getSummary({ has_other_requests: true }) });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        type: "questionAnswered",
+        agentText: "I only handled part of that message. Please send the rest again in a separate message.",
+      });
+    });
+
+    it.each([
+      ["food", "log_food_entries", { has_profile_details: false, entries: [toast()] }, "foodLogged"],
+      ["weight", "log_weight", { weight: [{ unit: "lb", value: "182.4" }] }, "weighInLogged"],
+    ])("logs the %s and asks for the question again when a message has both", async (_, name, input, type) => {
+      const llmResponse = { text: "", toolCalls: [{ name, input: { has_unanswered_question: true, ...input } }] };
+      const messages = messageService({ llmResponse });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
+        type,
+        agentText: "I didn't get to your question. Please send it again in a separate message.",
+      });
+    });
+
+    it("asks Claude again when its get_summary call is malformed", async () => {
+      const messages = messageService({
+        earlierLlmResponses: [getSummary({ topic: "last_month" })],
+        llmResponse: getSummary(),
+      });
+      expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({ type: "questionAnswered" });
       expect(messages.completeCalls).toHaveLength(2);
     });
   });
@@ -1457,7 +1578,12 @@ function updateProfile(values: Record<string, string>, question = ""): LlmRespon
 
 function logWeight(values: Record<string, string>): LlmResponse {
   const weight = Object.entries(values).map(([unit, value]) => ({ unit, value }));
-  return { text: "", toolCalls: [{ name: "log_weight", input: { weight } }] };
+  return { text: "", toolCalls: [{ name: "log_weight", input: { has_unanswered_question: false, weight } }] };
+}
+
+function getSummary(input: Record<string, unknown> = {}): LlmResponse {
+  const defaults = { has_other_requests: false, topic: "day_totals", log_date: "2026-12-21", nutrient: "all" };
+  return { text: "", toolCalls: [{ name: "get_summary", input: { ...defaults, ...input } }] };
 }
 
 // A service that has logged the entries, in one message, and then gets the responses in order.
@@ -1487,7 +1613,8 @@ function described(foodName: string, overrides: Record<string, unknown> = {}) {
 }
 
 function logFoodEntries(...entries: Record<string, unknown>[]): LlmResponse {
-  return { text: "", toolCalls: [{ name: "log_food_entries", input: { has_profile_details: false, entries } }] };
+  const input = { has_profile_details: false, has_unanswered_question: false, entries };
+  return { text: "", toolCalls: [{ name: "log_food_entries", input }] };
 }
 
 function toast(overrides: Record<string, unknown> = {}) {

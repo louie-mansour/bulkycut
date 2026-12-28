@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { logDateOf, previousDate } from "./logDate.js";
+import { lastDays, logDateOf, previousDate } from "./logDate.js";
 
 const toronto = "America/Toronto";
 
@@ -75,6 +75,12 @@ describe("logDateOf", () => {
 
   it("rejects an unknown timezone", () => {
     expect(() => logDateOf(new Date("2026-12-21T12:00:00Z"), "Mars/Olympus_Mons")).toThrow(RangeError);
+  });
+});
+
+describe("lastDays", () => {
+  it("ends with today, across a year boundary", () => {
+    expect(lastDays("2027-01-01", 3)).toEqual(["2026-12-30", "2026-12-31", "2027-01-01"]);
   });
 });
 
