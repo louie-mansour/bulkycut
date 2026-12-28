@@ -5,17 +5,19 @@ import type { LlmClient, LlmRequest, LlmResponse } from "../../client/anthropic/
 import type { Audio, Transcriber } from "../../client/groq/groqTranscriber.js";
 import { createTelegramController } from "../../controller/messageController.js";
 import { createLogger } from "../../logger/logger.js";
-import type { FoodEntryRecord, FoodEntryRepository } from "../../repository/foodEntryRepository.js";
 import type { Db } from "../../db/client.js";
-import type {
-  IncomingMessageRecord,
-  IncomingMessageRepository,
-  NewIncomingMessageRecord,
-  RepliedIncomingMessageRecord,
-} from "../../repository/incomingMessageRepository.js";
-import { createRepositories, createTransaction, type Repositories } from "../../repository/transaction.js";
-import type { UserRepository } from "../../repository/userRepository.js";
+import { createRepositories, createTransaction } from "../../repository/transaction.js";
 import { createMessageService } from "../../service/messageService.js";
+import type {
+  FoodEntryRepository,
+  IncomingMessageRepository,
+  NewMessage,
+  RepliedMessage,
+  Repositories,
+  StoredFoodEntry,
+  StoredMessage,
+  UserRepository,
+} from "../../service/repositories.js";
 
 export const OWNER_ID = 42;
 export const STRANGER_ID = 666;
@@ -220,58 +222,53 @@ const AUDIO_FILE_ID = "audio-file-id";
 function fakeUserRepository(): UserRepository {
   return {
     async findOrCreate(telegramUserId) {
-      return { id: 1, telegramUserId, createdAt: new Date(), updatedAt: new Date() };
+      return { id: 1, telegramUserId };
     },
   };
 }
 
 // Mirrors the unique (user_id, telegram_message_id) constraint, so dedupe works without Postgres.
 function fakeIncomingMessageRepository(): IncomingMessageRepository {
-  const records: (IncomingMessageRecord & NewIncomingMessageRecord)[] = [];
+  const messages: (StoredMessage & NewMessage)[] = [];
   function find(userId: number, telegramMessageId: number) {
-    return records.find((record) => record.userId === userId && record.telegramMessageId === telegramMessageId);
+    return messages.find((message) => message.userId === userId && message.telegramMessageId === telegramMessageId);
   }
   return {
     async find(userId, telegramMessageId) {
       return find(userId, telegramMessageId);
     },
     async findRecentReplied(userId, since, limit) {
-      return records
+      return messages
         .filter(
-          (record): record is typeof record & RepliedIncomingMessageRecord =>
-            record.userId === userId && record.createdAt >= since && record.text !== null && record.reply !== null,
+          (message): message is typeof message & RepliedMessage =>
+            message.userId === userId && message.createdAt >= since && message.reply !== undefined,
         )
         .reverse()
         .slice(0, limit);
     },
-    async create(values) {
-      if (find(values.userId, values.telegramMessageId)) return undefined;
-      const record = { id: records.length + 1, createdAt: new Date(), reply: null, ...values };
-      records.push(record);
-      return record;
+    async create(message) {
+      if (find(message.userId, message.telegramMessageId)) return undefined;
+      const stored = { id: messages.length + 1, createdAt: new Date(), reply: undefined, ...message };
+      messages.push(stored);
+      return stored;
     },
     async updateReply(id, reply) {
-      const record = records.find((candidate) => candidate.id === id);
-      if (record) record.reply = reply;
+      const message = messages.find((candidate) => candidate.id === id);
+      if (message) message.reply = reply;
     },
   };
 }
 
 function fakeFoodEntryRepository(): FoodEntryRepository {
-  const records: FoodEntryRecord[] = [];
+  const storedEntries: StoredFoodEntry[] = [];
   return {
-    async create(values) {
-      const created = values.map((value, index) => ({
-        ...value,
-        id: records.length + index + 1,
-        createdAt: new Date(),
-        assumptions: value.assumptions ?? null,
-      }));
-      records.push(...created);
+    async create(entries) {
+      const created = entries.map((entry, index) => ({ ...entry, id: storedEntries.length + index + 1 }));
+      storedEntries.push(...created);
       return created;
     },
     async findByLogDates(userId, logDates) {
-      return records.filter((record) => record.userId === userId && logDates.includes(record.logDate));
+      return storedEntries.filter((entry) => entry.userId === userId && logDates.includes(entry.logDate));
     },
   };
 }

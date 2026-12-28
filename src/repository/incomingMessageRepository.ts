@@ -1,40 +1,21 @@
 import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { incomingMessages, type ReplyJson } from "../db/schema.js";
-
-export type IncomingMessageRecord = Pick<
-  typeof incomingMessages.$inferSelect,
-  "id" | "text" | "reply" | "createdAt"
->;
-
-export type NewIncomingMessageRecord = Pick<
-  typeof incomingMessages.$inferInsert,
-  "userId" | "telegramUpdateId" | "telegramMessageId"
-> & { inputType: "voice" | "text"; text: string };
-
-export type ReplyRecord = ReplyJson;
-
-export type RepliedIncomingMessageRecord = IncomingMessageRecord & { text: string; reply: ReplyRecord };
-
-export type IncomingMessageRepository = {
-  find(userId: number, telegramMessageId: number): Promise<IncomingMessageRecord | undefined>;
-  findRecentReplied(userId: number, since: Date, limit: number): Promise<RepliedIncomingMessageRecord[]>;
-  create(values: NewIncomingMessageRecord): Promise<IncomingMessageRecord | undefined>;
-  updateReply(id: number, reply: ReplyRecord): Promise<void>;
-};
+import type { ExchangeReply } from "../service/agent.js";
+import type { IncomingMessageRepository, RepliedMessage, StoredMessage } from "../service/repositories.js";
 
 export function createIncomingMessageRepository(db: Db): IncomingMessageRepository {
   return {
     async find(userId, telegramMessageId) {
-      const [record] = await db
-        .select(recordColumns)
+      const [row] = await db
+        .select(storedMessageColumns)
         .from(incomingMessages)
         .where(and(eq(incomingMessages.userId, userId), eq(incomingMessages.telegramMessageId, telegramMessageId)));
-      return record;
+      return row && storedMessageFrom(row);
     },
     async findRecentReplied(userId, since, limit) {
-      const records = await db
-        .select(recordColumns)
+      const rows = await db
+        .select(storedMessageColumns)
         .from(incomingMessages)
         .where(
           and(
@@ -46,25 +27,57 @@ export function createIncomingMessageRepository(db: Db): IncomingMessageReposito
         )
         .orderBy(desc(incomingMessages.createdAt), desc(incomingMessages.id))
         .limit(limit);
-      return records as RepliedIncomingMessageRecord[];
+      return rows.map(storedMessageFrom) as RepliedMessage[];
     },
-    async create(values) {
-      const [record] = await db
+    async create(message) {
+      const [row] = await db
         .insert(incomingMessages)
-        .values(values)
+        .values(message)
         .onConflictDoNothing({ target: [incomingMessages.userId, incomingMessages.telegramMessageId] })
-        .returning(recordColumns);
-      return record;
+        .returning(storedMessageColumns);
+      return row && storedMessageFrom(row);
     },
     async updateReply(id, reply) {
-      await db.update(incomingMessages).set({ reply }).where(eq(incomingMessages.id, id));
+      await db.update(incomingMessages).set({ reply: replyJsonFrom(reply) }).where(eq(incomingMessages.id, id));
     },
   };
 }
 
-const recordColumns = {
+const storedMessageColumns = {
   id: incomingMessages.id,
   text: incomingMessages.text,
   reply: incomingMessages.reply,
   createdAt: incomingMessages.createdAt,
 };
+
+type StoredMessageRow = Pick<typeof incomingMessages.$inferSelect, keyof typeof storedMessageColumns>;
+
+function storedMessageFrom(row: StoredMessageRow): StoredMessage {
+  return {
+    id: row.id,
+    text: row.text ?? undefined,
+    reply: row.reply ? exchangeReplyFrom(row.reply) : undefined,
+    createdAt: row.createdAt,
+  };
+}
+
+function exchangeReplyFrom({ logged, text }: ReplyJson): ExchangeReply {
+  return { logged: logged.map((entry) => ({ ...entry, assumptions: entry.assumptions ?? undefined })), text };
+}
+
+function replyJsonFrom({ logged, text }: ExchangeReply): ReplyJson {
+  return {
+    // The entries can carry more fields at runtime than their type shows, so they're picked rather than spread into the JSON.
+    logged: logged.map((entry) => ({
+      logDate: entry.logDate,
+      mealType: entry.mealType,
+      foodName: entry.foodName,
+      quantity: entry.quantity,
+      unit: entry.unit,
+      grams: entry.grams,
+      calories: entry.calories,
+      assumptions: entry.assumptions ?? null,
+    })),
+    text,
+  };
+}

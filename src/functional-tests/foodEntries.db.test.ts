@@ -2,6 +2,8 @@ import { describe, expect } from "vitest";
 import type { LlmClient, LlmResponse } from "../client/anthropic/anthropicLlmClient.js";
 import type { Db } from "../db/client.js";
 import { foodEntries, incomingMessages } from "../db/schema.js";
+import { createRepositories } from "../repository/transaction.js";
+import type { NewFoodEntry } from "../service/repositories.js";
 import { dbTest } from "./support/dbTest.js";
 import { OWNER_ID, testBot, textMessage } from "./support/testBot.js";
 
@@ -29,6 +31,84 @@ describe("food_entries (Postgres)", () => {
       }),
     ]);
     expect(calls).toHaveLength(1);
+  });
+
+  dbTest("stores each nutrition value in its own column and reads the entry back unchanged", async ({ db }) => {
+    const repositories = createRepositories(db);
+    const user = await repositories.users.findOrCreate(OWNER_ID);
+    const message = await repositories.incomingMessages.create({
+      userId: user.id,
+      telegramUpdateId: 1,
+      telegramMessageId: 1,
+      inputType: "text",
+      text: "beer",
+    });
+    const entry: NewFoodEntry = {
+      userId: user.id,
+      incomingMessageId: message!.id,
+      logDate: "2026-12-21",
+      eatenAt: SENT_AT,
+      mealType: "snack",
+      foodName: "Beer",
+      quantity: 1,
+      unit: "can",
+      grams: 200,
+      gramsSource: "llm_estimate",
+      per100g: { calories: 43, proteinG: 0.5, carbsG: 3.5, fatG: 0.1, alcoholG: 4 },
+      calories: 86,
+      proteinG: 1,
+      carbsG: 7,
+      fatG: 0.2,
+      alcoholG: 8,
+      assumptions: undefined,
+    };
+
+    const created = await repositories.foodEntries.create([entry]);
+
+    expect(await db.select().from(foodEntries)).toEqual([
+      expect.objectContaining({
+        caloriesPer100g: 43,
+        proteinPer100g: 0.5,
+        carbsPer100g: 3.5,
+        fatPer100g: 0.1,
+        alcoholPer100g: 4,
+        calories: 86,
+        proteinG: 1,
+        carbsG: 7,
+        fatG: 0.2,
+        alcoholG: 8,
+        assumptions: null,
+      }),
+    ]);
+    expect(created).toStrictEqual([{ ...entry, id: 1 }]);
+    expect(await repositories.foodEntries.findByLogDates(user.id, ["2026-12-21"])).toStrictEqual(created);
+  });
+
+  dbTest("stores the reply's entries as data, with only the fields Claude is shown", async ({ db }) => {
+    const { bot, completed } = postgresBot(db, { llmResponse: logCottageCheese() });
+
+    await bot.handleUpdate(textMessage(OWNER_ID, "200 g cottage cheese", { updateId: 1, sentAt: new Date() }));
+    await bot.handleUpdate(textMessage(OWNER_ID, "200 g cottage cheese", { updateId: 2, sentAt: new Date() }));
+
+    const [message] = await db.select().from(incomingMessages).orderBy(incomingMessages.id);
+    expect(message!.reply).toStrictEqual({
+      logged: [
+        {
+          logDate: "2026-12-21",
+          mealType: "breakfast",
+          foodName: "Cottage cheese 2%",
+          quantity: 200,
+          unit: "g",
+          grams: 200,
+          calories: 162,
+          assumptions: null,
+        },
+      ],
+      text: "",
+    });
+    expect(completed.at(-1)!.userMessage).toContain(
+      "Logged breakfast on 2026-12-21: Cottage cheese 2%, 200 g (200 g), 162 kcal\n",
+    );
   });
 
   dbTest("totals today across messages", async ({ db }) => {

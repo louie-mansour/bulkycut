@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LlmError } from "../client/anthropic/anthropicLlmClient.js";
 import { TranscriptionError } from "../client/groq/groqTranscriber.js";
-import type { UserRepository } from "../repository/userRepository.js";
+import type { UserRepository } from "../service/repositories.js";
 import {
   AUDIO_FILE_PATH,
   audioMessage,

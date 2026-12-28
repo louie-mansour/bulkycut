@@ -5,9 +5,6 @@ import { timeStage } from "../logger/messageTrace.js";
 import type { FoodEntry } from "../model/foodEntry.js";
 import { logDateOf } from "../model/logDate.js";
 import { scaleToPortion, type Nutrition } from "../model/nutrition.js";
-import type { FoodEntryRecord, FoodEntryRepository, NewFoodEntryRecord } from "../repository/foodEntryRepository.js";
-import type { ReplyRecord } from "../repository/incomingMessageRepository.js";
-import type { Repositories, Transaction } from "../repository/transaction.js";
 import {
   AgentError,
   respondToMessage,
@@ -16,6 +13,7 @@ import {
   type Exchange,
   type ExchangeReply,
 } from "./agent.js";
+import type { FoodEntryRepository, Repositories, Transaction } from "./repositories.js";
 
 export type MessageService = {
   handleIncomingMessage(message: IncomingMessage): Promise<Reply | undefined>;
@@ -39,20 +37,10 @@ export type FoodLog = {
 };
 
 export type LoggedEntry = Pick<
-  FoodEntryRecord,
-  | "logDate"
-  | "mealType"
-  | "foodName"
-  | "quantity"
-  | "unit"
-  | "grams"
-  | "assumptions"
-  | "calories"
-  | "proteinG"
-  | "carbsG"
-  | "fatG"
-  | "alcoholG"
->;
+  FoodEntry,
+  "logDate" | "mealType" | "foodName" | "quantity" | "unit" | "grams" | "assumptions"
+> &
+  Nutrition;
 
 export type IncomingMessage = {
   telegramUserId: number;
@@ -157,7 +145,7 @@ export function createMessageService({
           today,
         };
         const saved = await saveFoodEntries(foodEntries, context, agentResponse);
-        await incomingMessages.updateReply(stored.id, replyRecordOf(saved));
+        await incomingMessages.updateReply(stored.id, exchangeReplyOf(saved));
         return input.type === "voice" ? { ...saved, transcript: text } : saved;
       });
     },
@@ -185,8 +173,8 @@ export function createMessageService({
 
   async function findRecentExchanges(userId: number, sentAt: Date): Promise<Exchange[]> {
     const since = new Date(sentAt.getTime() - RECENT_EXCHANGES_WINDOW_MS);
-    const records = await repositories.incomingMessages.findRecentReplied(userId, since, RECENT_EXCHANGES_LIMIT);
-    return records.reverse().map((record) => ({ at: record.createdAt, message: record.text, reply: exchangeReplyOf(record.reply) }));
+    const messages = await repositories.incomingMessages.findRecentReplied(userId, since, RECENT_EXCHANGES_LIMIT);
+    return messages.reverse().map(({ createdAt, text, reply }) => ({ at: createdAt, message: text, reply }));
   }
 
   async function saveFoodEntries(
@@ -197,7 +185,13 @@ export function createMessageService({
     if (agentResponse.foodEntries.length === 0) return { type: "agentText", text: agentResponse.text };
 
     const logged = await foodEntries.create(
-      agentResponse.foodEntries.map((entry) => newFoodEntryRecord(entry, context)),
+      agentResponse.foodEntries.map((entry) => ({
+        ...entry,
+        ...scaleToPortion(entry.per100g, entry.grams),
+        userId: context.userId,
+        incomingMessageId: context.incomingMessageId,
+        eatenAt: context.sentAt,
+      })),
     );
     logger.info({ entryCount: logged.length }, "Logged food entries");
 
@@ -238,47 +232,7 @@ type FoodMessageContext = {
 
 type SavedReply = Extract<Reply, { type: "foodLogged" | "agentText" }>;
 
-function replyRecordOf(reply: SavedReply): ReplyRecord {
+function exchangeReplyOf(reply: SavedReply): ExchangeReply {
   if (reply.type === "agentText") return { logged: [], text: reply.text };
-  // The entries are whole rows at runtime, so the fields are picked rather than spread into the JSON.
-  const logged = reply.logged.map(({ logDate, mealType, foodName, quantity, unit, grams, calories, assumptions }) => ({
-    logDate,
-    mealType,
-    foodName,
-    quantity,
-    unit,
-    grams,
-    calories,
-    assumptions,
-  }));
-  return { logged, text: reply.agentText };
-}
-
-function exchangeReplyOf(record: ReplyRecord): ExchangeReply {
-  return {
-    logged: record.logged.map((entry) => ({ ...entry, assumptions: entry.assumptions ?? undefined })),
-    text: record.text,
-  };
-}
-
-function newFoodEntryRecord(entry: FoodEntry, context: FoodMessageContext): NewFoodEntryRecord {
-  return {
-    userId: context.userId,
-    incomingMessageId: context.incomingMessageId,
-    logDate: entry.logDate,
-    eatenAt: context.sentAt,
-    mealType: entry.mealType,
-    foodName: entry.foodName,
-    quantity: entry.quantity,
-    unit: entry.unit,
-    grams: entry.grams,
-    gramsSource: entry.gramsSource,
-    caloriesPer100g: entry.per100g.calories,
-    proteinPer100g: entry.per100g.proteinG,
-    carbsPer100g: entry.per100g.carbsG,
-    fatPer100g: entry.per100g.fatG,
-    alcoholPer100g: entry.per100g.alcoholG,
-    ...scaleToPortion(entry.per100g, entry.grams),
-    assumptions: entry.assumptions ?? null,
-  };
+  return { logged: reply.logged, text: reply.agentText };
 }

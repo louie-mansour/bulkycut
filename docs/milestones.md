@@ -8,7 +8,7 @@
 This document breaks the PRD's milestones (§13) into user stories with acceptance criteria. "I" is the owner, the bot's only user. Stories marked *(dev)* are technical stories that the owner experiences as the developer, not as the user. Each story lists the PRD sections it implements.
 
 Conventions:
-- **Story ID:** `M<milestone>.<n>`. `M<n>.0` is always the design review that settles what the PRD leaves open for that milestone (§15, Deferred).
+- **Story ID:** `M<milestone>.<n>`. `M<n>.0` is the design review that settles what the PRD leaves open for that milestone (§15, Deferred). M3 starts at M3.2: its design review is the first step of M3.3, and its math is split between M3.4 (targets) and M3.7 (trend), where each part is first used.
 - **Test-first:** stories for pure calculations are written red → green (§11), and come before the stories that use them.
 - **Schema per milestone:** each milestone's migration adds only the tables its stories use (§8).
 
@@ -214,50 +214,40 @@ As the owner, I want a clear message if transcription fails, so that I know to r
 
 **Goal:** the bot knows my stats and goal, shows totals against targets, tracks my weight trend, answers questions, and lets me correct entries.
 
-### M3.0 Design review: onboarding conversation *(dev)*
-- [ ] Settle question order, wording, and how answers given by voice are confirmed
-
-*PRD: §15 Deferred*
-
-### M3.1 Targets and trend math are correct and tested *(dev)*
-As the developer, I want BMR, TDEE, macro targets and trend weight in tested pure functions.
-- [ ] Mifflin–St Jeor BMR (male and female); TDEE by activity factor
-- [ ] Calorie target = TDEE + (weekly change in lb × 3500 ÷ 7)
-- [ ] Macros: protein 1.0 g/lb on a cut, 0.8 g/lb otherwise; fat 0.35 g/lb, never below 20% of calories; carbs fill the rest
-- [ ] Trend weight: EMA with α = 0.1, carried across missed days
-- [ ] Weekly rate: linear regression slope over the last 14 days of **raw** weigh-ins, as %bw/wk
-- [ ] All written test-first
-
-*PRD: §7.1, §7.2, §11*
-
 ### M3.2 Services own their storage interfaces *(dev)*
 As the developer, I want services to declare what they store in domain terms and repositories to adapt to that, so that M3's new repositories and the M4 scheduler share one set of interfaces and no row shapes leak into services.
-- [ ] The repository interfaces, `Repositories` and `Transaction` live in one module under `src/service`, shared by the message handler and the M4 scheduler
-- [ ] Their types are domain types (e.g. `StoredMessage`, `FoodEntry`), not Drizzle's `$inferSelect`/`$inferInsert`; repositories map rows to and from them
-- [ ] Nothing in `src/service` or `src/controller` imports from `src/repository`; only the composition root (`src/index.ts`) and tests do
-- [ ] Row-shaping helpers leave the service (`newFoodEntryRecord` moves into the food entry repository)
+- [x] The repository interfaces, `Repositories` and `Transaction` live in one module under `src/service`, shared by the message handler and the M4 scheduler
+- [x] Their types are domain types (e.g. `StoredMessage`, `FoodEntry`), not Drizzle's `$inferSelect`/`$inferInsert`; repositories map rows to and from them
+- [x] Nothing in `src/service` or `src/controller` imports from `src/repository`; only the composition root (`src/index.ts`) and tests do
+- [x] Row-shaping helpers leave the service (`newFoodEntryRecord` moves into the food entry repository)
 - [ ] Test fakes implement the service-owned interfaces; existing tests pass with only type renames
-- [ ] The interim `*Record` note is removed from CLAUDE.md's naming rules
-- [ ] Done before M3.3, so the profile, targets and weigh-in repositories are written in this shape from the start
+- [x] The interim `*Record` note is removed from CLAUDE.md's naming rules
+- [x] Done before M3.3, so the profile, targets and weigh-in repositories are written in this shape from the start
 
 *PRD: §6*
 
 ### M3.3 Set up my profile with /start
 As the owner, I want to give my stats and goal once, by voice or text, so that targets are calculated for me.
+- [ ] Design review, before any code: settle question order, wording, and how answers given by voice are confirmed
 - [ ] `/start` collects sex, age, height, current weight, activity level, goal, target rate, timezone, end-of-day summary time and check-in weekday
 - [ ] Target rate defaults per goal (bulk +0.25%, cut −0.75%, maintain 0)
+- [ ] `weigh_ins` migration (one row per user per `log_date`)
 - [ ] Profile columns added to `users`; the starting weight is saved as a weigh-in
 - [ ] `log_date` now uses my profile timezone instead of the M1 default
 
-*PRD: U9, FR-19, §7.3*
+*PRD: U9, FR-19, §7.3, §15 Deferred*
 
 ### M3.4 See my totals against my targets
 As the owner, I want every food reply to show what's left of my targets, so that I can plan the rest of the day.
+- [ ] Target math in tested pure functions, written test-first before the rest of this story:
+  - [ ] Mifflin–St Jeor BMR (male and female); TDEE by activity factor
+  - [ ] Calorie target = TDEE + (weekly change in lb × 3500 ÷ 7)
+  - [ ] Macros: protein 1.0 g/lb on a cut, 0.8 g/lb otherwise; fat 0.35 g/lb, never below 20% of calories; carbs fill the rest
 - [ ] `targets` migration (append-only; the latest `effective_from` wins)
 - [ ] Initial targets are calculated and stored with `source = initial`
 - [ ] Food-log replies show totals as `eaten / target` for calories and each macro
 
-*PRD: U3, FR-20*
+*PRD: U3, FR-20, §7.1, §11*
 
 ### M3.5 Change my goal at any time
 As the owner, I want to say *"switch me to a cut at 1 lb a week"*, so that my targets follow my plans.
@@ -269,7 +259,6 @@ As the owner, I want to say *"switch me to a cut at 1 lb a week"*, so that my ta
 
 ### M3.6 Log my morning weight
 As the owner, I want to say *"182.4 this morning"*, so that the app can track my trend.
-- [ ] `weigh_ins` migration (one row per user per `log_date`)
 - [ ] `log_weight` stores the value in lb; a second weigh-in the same day replaces the first
 - [ ] A wrong weigh-in is fixed by sending the right one; there is no undo for weigh-ins
 
@@ -277,9 +266,12 @@ As the owner, I want to say *"182.4 this morning"*, so that the app can track my
 
 ### M3.7 See my weight trend when I weigh in
 As the owner, I want each weigh-in reply to show the trend, so that I don't overreact to one reading.
+- [ ] Trend math in tested pure functions, written test-first before the rest of this story:
+  - [ ] Trend weight: EMA with α = 0.1, carried across missed days
+  - [ ] Weekly rate: linear regression slope over the last 14 days of **raw** weigh-ins, as %bw/wk
 - [ ] The reply shows the weigh-in, trend weight, change vs. last week's trend, and on-pace status against the target rate
 
-*PRD: FR-16, §7.2, §12.2*
+*PRD: FR-16, §7.2, §11, §12.2*
 
 ### M3.8 Correct or remove a single entry
 As the owner, I want to say *"make that 3 slices"* or *"remove the shrimp"*, so that small mistakes are easy to fix.

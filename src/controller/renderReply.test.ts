@@ -26,7 +26,7 @@ describe("renderReply", () => {
           quantity: 1,
           unit: "cup",
           grams: 158,
-          assumptions: null,
+          assumptions: undefined,
           calories: 205,
           proteinG: 4,
           carbsG: 45,

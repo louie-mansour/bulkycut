@@ -1,11 +1,6 @@
 import type { Db } from "../db/client.js";
 import { users } from "../db/schema.js";
-
-export type User = typeof users.$inferSelect;
-
-export type UserRepository = {
-  findOrCreate(telegramUserId: number): Promise<User>;
-};
+import type { UserRepository } from "../service/repositories.js";
 
 export function createUserRepository(db: Db): UserRepository {
   return {
@@ -14,7 +9,7 @@ export function createUserRepository(db: Db): UserRepository {
         .insert(users)
         .values({ telegramUserId })
         .onConflictDoUpdate({ target: users.telegramUserId, set: { telegramUserId } })
-        .returning();
+        .returning({ id: users.id, telegramUserId: users.telegramUserId });
       return user!;
     },
   };

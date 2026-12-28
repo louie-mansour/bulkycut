@@ -4,17 +4,15 @@ import { LlmError, type LlmClient, type LlmRequest, type LlmResponse } from "../
 import { TranscriptionError, type Audio, type Transcriber } from "../client/groq/groqTranscriber.js";
 import { createLogger } from "../logger/logger.js";
 import type {
-  FoodEntryRecord,
   FoodEntryRepository,
-  NewFoodEntryRecord,
-} from "../repository/foodEntryRepository.js";
-import type {
-  IncomingMessageRecord,
   IncomingMessageRepository,
-  NewIncomingMessageRecord,
-  RepliedIncomingMessageRecord,
-} from "../repository/incomingMessageRepository.js";
-import type { UserRepository } from "../repository/userRepository.js";
+  NewFoodEntry,
+  NewMessage,
+  RepliedMessage,
+  StoredFoodEntry,
+  StoredMessage,
+  UserRepository,
+} from "./repositories.js";
 
 describe("messageService", () => {
   it("finds or creates the sender's users row", async () => {
@@ -206,11 +204,7 @@ describe("messageService", () => {
             unit: "slices",
             grams: 64,
             gramsSource: "llm_estimate",
-            caloriesPer100g: 250,
-            proteinPer100g: 12.5,
-            carbsPer100g: 43.75,
-            fatPer100g: 3.125,
-            alcoholPer100g: 0,
+            per100g: { calories: 250, proteinG: 12.5, carbsG: 43.75, fatG: 3.125, alcoholG: 0 },
             calories: 160,
             proteinG: 8,
             carbsG: 28,
@@ -256,7 +250,7 @@ describe("messageService", () => {
         type: "foodLogged",
         logged: [
           { foodName: "Whole-wheat toast", calories: 160, assumptions: "Assumed whole-wheat bread." },
-          { foodName: "Cottage cheese 2%", calories: 162, assumptions: null },
+          { foodName: "Cottage cheese 2%", calories: 162, assumptions: undefined },
         ],
         today: "2026-12-21",
         agentText: "Solid protein start.",
@@ -602,57 +596,52 @@ function messageService({
   const users: UserRepository = {
     async findOrCreate(telegramUserId) {
       findOrCreateCalls.push(telegramUserId);
-      return { id: 1, telegramUserId, createdAt: new Date(), updatedAt: new Date() };
+      return { id: 1, telegramUserId };
     },
   };
 
-  const createCalls: NewIncomingMessageRecord[] = [];
+  const createCalls: NewMessage[] = [];
   const findRecentRepliedCalls: { userId: number; since: Date; limit: number }[] = [];
-  const storedMessages: IncomingMessageRecord[] = [];
+  const storedMessages: StoredMessage[] = [];
   const incomingMessages: IncomingMessageRepository = {
     async find(userId, telegramMessageId) {
       return alreadyStored
-        ? { id: 1, text: null, reply: null, createdAt: new Date() }
+        ? { id: 1, text: undefined, reply: undefined, createdAt: new Date() }
         : undefined;
     },
     async findRecentReplied(userId, since, limit) {
       findRecentRepliedCalls.push({ userId, since, limit });
       return storedMessages
-        .filter((record): record is RepliedIncomingMessageRecord => record.text !== null && record.reply !== null)
+        .filter((message): message is RepliedMessage => message.text !== undefined && message.reply !== undefined)
         .reverse()
         .slice(0, limit);
     },
-    async create(values) {
+    async create(message) {
       recordWrite();
-      createCalls.push(values);
+      createCalls.push(message);
       if (alreadyStored || storedConcurrently) return undefined;
-      const record = {
+      const stored = {
         id: storedMessages.length + 1,
         createdAt: new Date("2026-12-21T08:00:00Z"),
-        reply: null,
-        ...values,
+        reply: undefined,
+        ...message,
       };
-      storedMessages.push(record);
-      return record;
+      storedMessages.push(stored);
+      return stored;
     },
     async updateReply(id, reply) {
       recordWrite();
-      storedMessages.find((record) => record.id === id)!.reply = reply;
+      storedMessages.find((message) => message.id === id)!.reply = reply;
     },
   };
 
-  const foodEntryCreateCalls: NewFoodEntryRecord[][] = [];
-  const savedEntries: FoodEntryRecord[] = [];
+  const foodEntryCreateCalls: NewFoodEntry[][] = [];
+  const savedEntries: StoredFoodEntry[] = [];
   const foodEntries: FoodEntryRepository = {
-    async create(values) {
+    async create(entries) {
       recordWrite();
-      foodEntryCreateCalls.push(values);
-      const created = values.map((value, index) => ({
-        ...value,
-        id: savedEntries.length + index + 1,
-        createdAt: new Date(),
-        assumptions: value.assumptions ?? null,
-      }));
+      foodEntryCreateCalls.push(entries);
+      const created = entries.map((entry, index) => ({ ...entry, id: savedEntries.length + index + 1 }));
       savedEntries.push(...created);
       return created;
     },
