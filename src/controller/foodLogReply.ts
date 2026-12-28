@@ -2,24 +2,24 @@ import { previousDate } from "../model/logDate.js";
 import type { MealType } from "../model/mealType.js";
 import { sumNutrition } from "../model/nutrition.js";
 import type { FoodLog, LoggedEntry } from "../service/messageService.js";
+import { dayLabel, formatDay, portionText } from "./entryText.js";
 import { macrosLine } from "./macrosLine.js";
 import { renderSetupReminder } from "./setupReply.js";
 import { escapeHtml } from "./telegramHtml.js";
 
 // Renders the food-log reply in Telegram HTML, in the PRD §12.1 format.
 export function renderFoodLogReply(foodLog: FoodLog): string {
-  const { logged, dayEntries, dayTargets, today, agentText, missingProfileFields } = foodLog;
+  const { logged, touchedDays, dayEntries, dayTargets, today, agentText, missingProfileFields } = foodLog;
   const sections = mealGroups(logged).map((group) =>
     [mealHeader(group.mealType, group.logDate, today), ...group.entries.flatMap(itemLines)].join("\n"),
   );
 
-  const touchedDays = [...new Set(logged.map((entry) => entry.logDate))].sort();
   sections.push(
     touchedDays
       .map((day) => {
         const total = sumNutrition(dayEntries.filter((entry) => entry.logDate === day));
         const targets = dayTargets.find(({ logDate }) => logDate === day);
-        return `<b>${totalsLabel(day, today)}:</b> ${macrosLine(total, targets)}`;
+        return `<b>${dayLabel(day, today)}:</b> ${macrosLine(total, targets)}`;
       })
       .join("\n"),
   );
@@ -61,31 +61,5 @@ function mealHeader(mealType: MealType, logDate: string, today: string): string 
 }
 
 function itemLines(entry: LoggedEntry): string[] {
-  const grams = entry.unit === "g" ? "" : ` (${Math.round(entry.grams)} g)`;
-  return [
-    `• ${escapeHtml(entry.foodName)} · ${formatQuantity(entry.quantity)} ${escapeHtml(entry.unit)}${grams}`,
-    `${ITEM_INDENT}${macrosLine(entry)}`,
-  ];
-}
-
-function totalsLabel(day: string, today: string): string {
-  if (day === today) return "Today";
-  if (day === previousDate(today)) return "Yesterday";
-  return formatDay(day);
-}
-
-// Rounds away float noise (0.1 + 0.2) and drops trailing zeros.
-function formatQuantity(quantity: number): string {
-  return String(Number(quantity.toFixed(2)));
-}
-
-function formatDay(date: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "UTC",
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  }).formatToParts(new Date(`${date}T00:00:00Z`));
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
-  return `${part("weekday")} ${part("day")} ${part("month")}`;
+  return [`• ${escapeHtml(entry.foodName)} · ${portionText(entry)}`, `${ITEM_INDENT}${macrosLine(entry)}`];
 }

@@ -2,7 +2,8 @@ import { z } from "zod";
 import { LlmError, type LlmClient, type LlmTool } from "../client/anthropic/anthropicLlmClient.js";
 import type { Logger } from "../logger/logger.js";
 import { timeStage } from "../logger/messageTrace.js";
-import type { FoodEntry } from "../model/foodEntry.js";
+import type { FoodEntry, FoodEntryEdit } from "../model/foodEntry.js";
+import type { FoodEntryDescription } from "../model/foodEntryMatch.js";
 import { previousDate } from "../model/logDate.js";
 import { MEAL_TYPES, mealTypeAt } from "../model/mealType.js";
 import { caloriesMatchMacros } from "../model/nutrition.js";
@@ -44,11 +45,18 @@ export type Exchange = {
   reply: ExchangeReply;
 };
 
-// Code replied with the logged entries, the weigh-in and the setup details, and the agent with the text.
+// Code replied with everything but the text, which is the agent's.
 export type ExchangeReply = {
   logged: ExchangeEntry[];
   weighIn?: { weightLb: number };
   setup?: { saved: ProfileField[]; asked: ProfileField[] };
+  correction?: {
+    // As they are after the edit.
+    edited: ExchangeEntry[];
+    deleted: ExchangeEntry[];
+    // Only when an entry to correct wasn't clear: the ones the user was asked to choose from, if there were any.
+    candidates?: (ExchangeEntry & { id: number })[];
+  };
   text: string;
 };
 
@@ -62,7 +70,12 @@ export type AgentResponse = {
   foodEntries: FoodEntry[];
   weighIn?: { weightLb: number };
   profileUpdate?: ProfileUpdate;
+  corrections?: Correction[];
 };
+
+export type Correction = { type: "edit"; target: EntryTarget; edit: FoodEntryEdit } | { type: "delete"; target: EntryTarget };
+
+export type EntryTarget = { type: "id"; id: number } | { type: "description"; description: FoodEntryDescription };
 
 export type AgentOptions = {
   retryLeftOutFoods: boolean;
@@ -129,7 +142,7 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
     llm.complete({
       system: SYSTEM_PROMPT,
       userMessage: userMessageFor(request),
-      tools: [LOG_FOOD_ENTRIES_TOOL, LOG_WEIGHT_TOOL, UPDATE_PROFILE_TOOL],
+      tools: [LOG_FOOD_ENTRIES_TOOL, EDIT_ENTRY_TOOL, DELETE_ENTRY_TOOL, LOG_WEIGHT_TOOL, UPDATE_PROFILE_TOOL],
     }),
   );
   // Parallel tool calls are turned off, and a reply can only cover one kind of tool until M3.10.
@@ -141,12 +154,21 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
   let { text } = llmResponse;
   let weighIn: AgentResponse["weighIn"];
   let profileUpdate: ProfileUpdate | undefined;
+  let corrections: Correction[] | undefined;
   for (const toolCall of llmResponse.toolCalls) {
     switch (toolCall.name) {
       case LOG_FOOD_ENTRIES_TOOL.name: {
         const input = parseLogFoodEntries(toolCall.input);
         entries.push(...withoutRepeats(input.entries, message));
-        if (input.has_profile_details) text = [text, PROFILE_DETAILS_NOT_SAVED].filter((line) => line !== "").join("\n");
+        if (input.has_profile_details) text = withLine(text, PROFILE_DETAILS_NOT_SAVED);
+        break;
+      }
+      case EDIT_ENTRY_TOOL.name:
+      case DELETE_ENTRY_TOOL.name: {
+        const parsed = toolCall.name === EDIT_ENTRY_TOOL.name ? parseEditEntry(toolCall.input) : parseDeleteEntry(toolCall.input);
+        ({ corrections } = parsed);
+        checkShownIds(corrections, request);
+        if (parsed.hasOtherRequests) text = withLine(text, OTHER_REQUESTS_NOT_HANDLED);
         break;
       }
       case LOG_WEIGHT_TOOL.name:
@@ -165,14 +187,17 @@ async function askAgent(llm: LlmClient, request: AgentRequest): Promise<Answer> 
       foodEntries: entries.map(foodEntryFrom),
       ...(weighIn && { weighIn }),
       ...(profileUpdate && { profileUpdate }),
+      ...(corrections && { corrections }),
     },
     unloggedWords: findUnloggedWords(entries, message),
   };
 }
 
-// Claude can make only one tool call per message, so food wins until mixed messages are handled (M3.10).
+// Claude can make only one tool call per message, so until mixed messages are handled (M3.10), a correction wins over
+// everything else, and food over profile details.
 const PROFILE_DETAILS_NOT_SAVED =
   "I only logged the food. Please send your weight or profile details again in a separate message.";
+const OTHER_REQUESTS_NOT_HANDLED = "I only handled part of that message. Please send the rest again in a separate message.";
 
 const SYSTEM_PROMPT = `You are Bulky-Cut, a Telegram bot that logs what the user eats and weighs, and keeps their profile.
 
@@ -199,6 +224,20 @@ You're given today's entries with their IDs, and the last few exchanges with the
 Code replies with each item, its macros, today's totals and the assumptions, so don't repeat them. Add text only when it helps, in one short line.
 Ask a follow-up question only when no reasonable estimate is possible because you can't tell what the food is or roughly how much ("I had some of that", "I ate"). Then don't call the tool: ask one short question instead. Never ask about details you can assume.
 
+When the user corrects food that is already logged ("make that 3 slices", "actually it was turkey", "that was lunch"), call edit_entry once. When they want logged food removed ("remove the shrimp", "I didn't have the toast", "remove all of that"), call delete_entry once. Never call log_food_entries for a correction. Having more of something ("another slice", "same again") is new food, not a correction.
+- One call covers every entry the message corrects: "remove all of that" after three foods were logged is all three. "That" is what the last exchange logged or changed.
+- Name an entry by its ID when you're shown one, in today's entries or in a list of entries the user was asked to choose from. Never make up an ID.
+- Describe any other entry, such as one from another day, with log_date, meal_type and food_name. Copy them from the exchange that logged it if there is one. Otherwise use the day and food the user names, with meal_type "any" unless they name the meal. If they name a meal but no food, food_name is "".
+- Never guess which entry they mean, and never ask yourself: code finds the entry you describe, and asks the user if none or several fit. So if several of today's entries fit equally well ("remove the coffee" after two different coffees), or none does, describe it the same way, with today's log_date.
+- When the last exchange asked which entry they meant, the current message answers it: call the tool the user's earlier message needed, for the entries they choose now.
+- changes has only the values that change. Code keeps the others and works out the macros.
+  - For a new amount, give quantity, and unit only if its wording changes: "make that 3 slices" for "1 slice" is quantity 3 and unit "slices". Code scales the grams with the quantity, so leave them out.
+  - For a different kind of unit, such as slices to a loaf, also give estimated_grams for the whole new quantity.
+  - If they state the weight in grams, give only stated_grams. If they only say it was bigger or smaller, give only estimated_grams.
+  - For a different food or variety, give food_name and all five per-100 g values of the new food, and assumption if you guessed something about it.
+- An entry can't be restored once removed or changed. If they ask to undo a correction, don't call a tool: say so in one short line, and ask them to send the food again or correct it.
+- Code replies with what changed, so don't add text.
+
 When the user gives their body weight and no profile details ("182.4 this morning", "weighed in at 180", or just "182.4"), call log_weight once. If setup is asking for their current weight, call update_profile instead.
 - weight is in the units the user used, with one item per unit: "12 stone 4" is 12 stone and 4 lb. If they don't name the unit, use the one that puts it near their current weight in the profile: for someone at 180 lb, "81.5" is kg and "179" is lb.
 - A correction is a new weigh-in that replaces today's: after a weigh-in, "no, 181.4" or "I meant 181.4" is log_weight with 181.4.
@@ -219,7 +258,8 @@ When the user gives or corrects details about themselves, their goal or when the
 - weekly_checkin_day is a lowercase weekday, such as "monday".
 - question is only for what these rules say to ask, and "" otherwise. Code replies with what was saved and asks the next setup question, so don't write either, and don't add text.
 
-If the message gives food as well as their body weight or profile details, call only log_food_entries, with has_profile_details true.`;
+If the message gives food as well as their body weight or profile details, call only log_food_entries, with has_profile_details true.
+If the message corrects or removes logged food and also asks for something else, such as logging another food, call only edit_entry or delete_entry, with has_other_requests true. If it both changes and removes entries, call only edit_entry, with has_other_requests true.`;
 
 const logFoodEntriesInput = z.object({
   has_profile_details: z
@@ -258,6 +298,75 @@ const LOG_FOOD_ENTRIES_TOOL: LlmTool = {
   name: "log_food_entries",
   description: "Log every food item the user ate, with per-100 g nutrition values. Call once per message.",
   inputSchema: toolInputSchema(logFoodEntriesInput),
+};
+
+const PER_100G_FIELDS = [
+  "calories_per_100g",
+  "protein_per_100g",
+  "carbs_per_100g",
+  "fat_per_100g",
+  "alcohol_per_100g",
+] as const;
+
+const entryChanges = z
+  .object({
+    food_name: z.string().min(1),
+    quantity: z.coerce.number().positive(),
+    unit: z.string().min(1),
+    stated_grams: z.coerce.number().positive(),
+    estimated_grams: z.coerce.number().positive(),
+    meal_type: z.enum(MEAL_TYPES),
+    log_date: z.iso.date(),
+    assumption: z.string().min(1),
+    calories_per_100g: boundedDecimal(),
+    protein_per_100g: boundedDecimal(),
+    carbs_per_100g: boundedDecimal(),
+    fat_per_100g: boundedDecimal(),
+    alcohol_per_100g: boundedDecimal(),
+  })
+  .partial();
+
+type EntryChanges = z.infer<typeof entryChanges>;
+
+const describedEntry = z.object({
+  log_date: z.iso.date().describe("YYYY-MM-DD"),
+  meal_type: z.enum([...MEAL_TYPES, "any"]),
+  food_name: z.string().describe('The food as it was logged or as the user calls it, or "" if they name only a meal'),
+});
+
+function hasOtherRequests(example: string) {
+  return z
+    .boolean()
+    .describe(`true only when the current message also asks for something this call can't do, such as ${example}`);
+}
+
+// A list of changes for the same reason as updateProfileInput's details.
+const changeList = z.array(z.object({ field: entryChanges.keyof(), value: z.string().min(1) })).min(1);
+
+const editEntryInput = z.object({
+  has_other_requests: hasOtherRequests("removing an entry (\"and remove the eggs\") or logging another food"),
+  entries_by_id: z.array(z.object({ id: z.number(), changes: changeList })),
+  entries_by_description: z
+    .array(describedEntry.extend({ changes: changeList }))
+    .describe("Only entries that aren't in entries_by_id"),
+});
+
+const EDIT_ENTRY_TOOL: LlmTool = {
+  name: "edit_entry",
+  description: "Change food entries that are already logged. List only the values that change. Call once per message.",
+  inputSchema: toolInputSchema(editEntryInput),
+};
+
+const deleteEntryInput = z.object({
+  has_other_requests: hasOtherRequests("logging another food"),
+  ids: z.array(z.number()),
+  entries_by_description: z.array(describedEntry).describe("Only entries that aren't in ids"),
+});
+
+const DELETE_ENTRY_TOOL: LlmTool = {
+  name: "delete_entry",
+  description: "Remove food entries that are already logged. Call once per message.",
+  inputSchema: toolInputSchema(deleteEntryInput),
 };
 
 const logWeightInput = z.object({
@@ -346,10 +455,7 @@ function profileSection(profile: Profile): string {
 
 function todayEntriesSection(entries: TodayEntry[]): string {
   if (entries.length === 0) return "Today's entries: none";
-  const lines = entries.map(
-    (entry) =>
-      `- #${entry.id} ${entry.mealType}: ${entry.foodName}, ${entry.quantity} ${entry.unit} (${Math.round(entry.grams)} g), ${Math.round(entry.calories)} kcal`,
-  );
+  const lines = entries.map((entry) => `- #${entry.id} ${entry.mealType}: ${foodAndPortion(entry)}`);
   return ["Today's entries:", ...lines].join("\n");
 }
 
@@ -366,11 +472,11 @@ function recentExchangesSection(exchanges: Exchange[], timeZone: string): string
   return ["Recent exchanges, oldest first:", ...blocks].join("\n");
 }
 
-function botReply({ logged, weighIn, setup, text }: ExchangeReply): string {
+function botReply({ logged, weighIn, setup, correction, text }: ExchangeReply): string {
   const lines = logged.map(
-    (entry) =>
-      `Logged ${entry.mealType} on ${entry.logDate}: ${entry.foodName}, ${entry.quantity} ${entry.unit} (${Math.round(entry.grams)} g), ${Math.round(entry.calories)} kcal${entry.assumptions ? `. ${entry.assumptions}` : ""}`,
+    (entry) => `Logged ${mealAndFood(entry)}${entry.assumptions ? `. ${entry.assumptions}` : ""}`,
   );
+  if (correction) lines.push(...correctionLines(correction));
   if (weighIn) lines.push(`Logged weigh-in: ${roundToTenth(weighIn.weightLb)} lb`);
   if (setup && setup.saved.length > 0) lines.push(`Saved to the profile: ${fieldNames(setup.saved)}`);
   if (text !== "") lines.push(text);
@@ -378,14 +484,133 @@ function botReply({ logged, weighIn, setup, text }: ExchangeReply): string {
   return lines.join("\n");
 }
 
+function correctionLines({ edited, deleted, candidates }: NonNullable<ExchangeReply["correction"]>): string[] {
+  const lines = [
+    ...edited.map((entry) => `Changed to ${mealAndFood(entry)}`),
+    ...deleted.map((entry) => `Removed ${mealAndFood(entry)}`),
+  ];
+  if (candidates?.length === 0) lines.push("Found no such entry, and changed nothing for it");
+  if (candidates && candidates.length > 0) {
+    lines.push("Asked which of these entries they meant:", ...candidates.map((entry) => `- #${entry.id} ${mealAndFood(entry)}`));
+  }
+  return lines;
+}
+
+function mealAndFood(entry: ExchangeEntry): string {
+  return `${entry.mealType} on ${entry.logDate}: ${foodAndPortion(entry)}`;
+}
+
+function foodAndPortion(entry: Pick<ExchangeEntry, "foodName" | "quantity" | "unit" | "grams" | "calories">): string {
+  return `${entry.foodName}, ${entry.quantity} ${entry.unit} (${Math.round(entry.grams)} g), ${Math.round(entry.calories)} kcal`;
+}
+
 function fieldNames(fields: ProfileField[]): string {
   return fields.map((field) => PROFILE_FIELD_NAMES[field]).join(", ");
+}
+
+function withLine(text: string, line: string): string {
+  return text === "" ? line : `${text}\n${line}`;
 }
 
 function parseLogFoodEntries(input: unknown): z.infer<typeof logFoodEntriesInput> {
   const parsed = logFoodEntriesInput.safeParse(input);
   if (!parsed.success) throw new AgentError(`Claude sent invalid log_food_entries input: ${z.prettifyError(parsed.error)}`);
   return parsed.data;
+}
+
+type ParsedCorrections = { corrections: Correction[]; hasOtherRequests: boolean };
+
+function parseEditEntry(input: unknown): ParsedCorrections {
+  const parsed = editEntryInput.safeParse(input);
+  if (!parsed.success) throw new AgentError(`Claude sent invalid edit_entry input: ${z.prettifyError(parsed.error)}`);
+  const { has_other_requests, entries_by_id, entries_by_description } = parsed.data;
+  // The second would be lost, since a message corrects an entry only once.
+  if (new Set(entries_by_id.map(({ id }) => id)).size < entries_by_id.length) {
+    throw new AgentError("Claude listed the same entry twice in edit_entry");
+  }
+  const corrections: Correction[] = [
+    ...entries_by_id.map(({ id, changes }) => ({
+      type: "edit" as const,
+      target: { type: "id" as const, id },
+      edit: parseChanges(changes),
+    })),
+    ...entries_by_description.map(({ changes, ...entry }) => ({
+      type: "edit" as const,
+      target: descriptionTarget(entry),
+      edit: parseChanges(changes),
+    })),
+  ];
+  if (corrections.length === 0) throw new AgentError("Claude sent an edit_entry input without entries");
+  return { corrections, hasOtherRequests: has_other_requests };
+}
+
+function parseDeleteEntry(input: unknown): ParsedCorrections {
+  const parsed = deleteEntryInput.safeParse(input);
+  if (!parsed.success) throw new AgentError(`Claude sent invalid delete_entry input: ${z.prettifyError(parsed.error)}`);
+  const { has_other_requests, ids, entries_by_description } = parsed.data;
+  const targets: EntryTarget[] = [
+    ...ids.map((id) => ({ type: "id" as const, id })),
+    ...entries_by_description.map(descriptionTarget),
+  ];
+  if (targets.length === 0) throw new AgentError("Claude sent a delete_entry input without entries");
+  return { corrections: targets.map((target) => ({ type: "delete", target })), hasOtherRequests: has_other_requests };
+}
+
+function descriptionTarget({ log_date, meal_type, food_name }: z.infer<typeof describedEntry>): EntryTarget {
+  const foodName = food_name.trim();
+  return {
+    type: "description",
+    description: {
+      logDate: log_date,
+      ...(meal_type !== "any" && { mealType: meal_type }),
+      ...(foodName !== "" && { foodName }),
+    },
+  };
+}
+
+function parseChanges(changes: z.infer<typeof changeList>): FoodEntryEdit {
+  const parsed = entryChanges.safeParse(Object.fromEntries(changes.map(({ field, value }) => [field, value])));
+  if (!parsed.success) throw new AgentError(`Claude sent invalid edit_entry changes: ${z.prettifyError(parsed.error)}`);
+  const values = parsed.data;
+  return {
+    logDate: values.log_date,
+    mealType: values.meal_type,
+    foodName: values.food_name,
+    quantity: values.quantity,
+    unit: values.unit,
+    grams: gramsFrom(values),
+    per100g: per100gFrom(values),
+    assumptions: values.assumption,
+  };
+}
+
+function gramsFrom({ stated_grams, estimated_grams }: EntryChanges): FoodEntryEdit["grams"] {
+  if (stated_grams !== undefined) return { amount: stated_grams, source: "stated" };
+  if (estimated_grams !== undefined) return { amount: estimated_grams, source: "llm_estimate" };
+  return undefined;
+}
+
+// Another food with the old one's macros, or a mix of both foods' macros, would be wrong without looking wrong.
+function per100gFrom(values: EntryChanges): FoodEntryEdit["per100g"] {
+  if (values.food_name === undefined && PER_100G_FIELDS.every((field) => values[field] === undefined)) return undefined;
+  const [calories, proteinG, carbsG, fatG, alcoholG] = PER_100G_FIELDS.map((field) => {
+    const value = values[field];
+    if (value === undefined) throw new AgentError(`Claude changed an entry's food without ${field}`);
+    return value;
+  }) as [number, number, number, number, number];
+  return { calories, proteinG, carbsG, fatG, alcoholG };
+}
+
+function checkShownIds(corrections: Correction[], { todayEntries, recentExchanges }: AgentRequest) {
+  const shownIds = new Set([
+    ...todayEntries.map(({ id }) => id),
+    ...recentExchanges.flatMap(({ reply }) => reply.correction?.candidates?.map(({ id }) => id) ?? []),
+  ]);
+  for (const { target } of corrections) {
+    if (target.type === "id" && !shownIds.has(target.id)) {
+      throw new AgentError(`Claude corrected an entry it wasn't shown: #${target.id}`);
+    }
+  }
 }
 
 function parseLogWeight(input: unknown): number {

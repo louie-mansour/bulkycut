@@ -1,4 +1,5 @@
 import type { Reply } from "../service/messageService.js";
+import { renderCorrectionReply } from "./correctionReply.js";
 import { renderFoodLogReply } from "./foodLogReply.js";
 import { renderProfileReply, renderSetupStartedReply } from "./setupReply.js";
 import { escapeHtml } from "./telegramHtml.js";
@@ -9,6 +10,8 @@ export function renderReply(reply: Reply): string {
   switch (reply.type) {
     case "foodLogged":
       return withTranscript(reply.transcript, renderFoodLogReply(reply));
+    case "entriesCorrected":
+      return withTranscript(reply.transcript, renderCorrectionReply(reply));
     case "weighInLogged":
       return withTranscript(reply.transcript, renderWeighInReply(reply));
     case "setupStarted":

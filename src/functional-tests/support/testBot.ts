@@ -310,15 +310,28 @@ function fakeIncomingMessageRepository(): IncomingMessageRepository {
 }
 
 function fakeFoodEntryRepository(): FoodEntryRepository {
-  const storedEntries: StoredFoodEntry[] = [];
+  const storedEntries = new Map<number, StoredFoodEntry>();
+  let lastId = 0;
   return {
     async create(entries) {
-      const created = entries.map((entry, index) => ({ ...entry, id: storedEntries.length + index + 1 }));
-      storedEntries.push(...created);
+      const created = entries.map((entry) => ({ ...entry, id: ++lastId }));
+      for (const entry of created) storedEntries.set(entry.id, entry);
       return created;
     },
+    async find(userId, id) {
+      const entry = storedEntries.get(id);
+      return entry?.userId === userId ? entry : undefined;
+    },
     async findByLogDates(userId, logDates) {
-      return storedEntries.filter((entry) => entry.userId === userId && logDates.includes(entry.logDate));
+      return [...storedEntries.values()].filter(
+        (entry) => entry.userId === userId && logDates.includes(entry.logDate),
+      );
+    },
+    async update(entry) {
+      storedEntries.set(entry.id, entry);
+    },
+    async delete(id) {
+      storedEntries.delete(id);
     },
   };
 }

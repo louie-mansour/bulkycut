@@ -275,12 +275,12 @@ As the owner, I want each weigh-in reply to show the trend, so that I don't over
 
 ### M3.8 Correct or remove a single entry
 As the owner, I want to say *"make that 3 slices"* or *"remove the shrimp"*, so that small mistakes are easy to fix.
-- [ ] `edit_entry` updates the row in place (macros recalculated by code)
-- [ ] `delete_entry` soft-deletes one row
-- [ ] Today's entries are targeted by ID; an entry on another day by its date and a description (meal, food name), which code matches to one row (*"remove the shrimp from yesterday"*, or a correction just after a backfill)
-- [ ] If no row or more than one matches, the reply asks which one instead of guessing
-- [ ] One message can remove several entries (*"remove all of that"* after a misheard voice note)
-- [ ] Corrections can't be reversed; a bad correction is fixed with another correction
+- [x] `edit_entry` updates the row in place (macros recalculated by code)
+- [x] `delete_entry` soft-deletes one row
+- [x] Today's entries are targeted by ID; an entry on another day by its date and a description (meal, food name), which code matches to one row (*"remove the shrimp from yesterday"*, or a correction just after a backfill)
+- [x] If no row or more than one matches, the reply asks which one instead of guessing
+- [x] One message can remove several entries (*"remove all of that"* after a misheard voice note)
+- [x] Corrections can't be reversed; a bad correction is fixed with another correction
 
 *PRD: U4, FR-11*
 

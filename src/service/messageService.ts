@@ -2,7 +2,8 @@ import { LlmError, type LlmClient } from "../client/anthropic/anthropicLlmClient
 import { TranscriptionError, type Audio, type Transcriber } from "../client/groq/groqTranscriber.js";
 import type { Logger } from "../logger/logger.js";
 import { timeStage } from "../logger/messageTrace.js";
-import type { FoodEntry } from "../model/foodEntry.js";
+import { editFoodEntry, type FoodEntry } from "../model/foodEntry.js";
+import { areInterchangeable, matchFoodEntries, type FoodEntryDescription } from "../model/foodEntryMatch.js";
 import { logDateOf } from "../model/logDate.js";
 import { scaleToPortion, type Nutrition } from "../model/nutrition.js";
 import {
@@ -23,10 +24,12 @@ import {
   respondToMessage,
   type AgentRequest,
   type AgentResponse,
+  type Correction,
+  type EntryTarget,
   type Exchange,
   type ExchangeReply,
 } from "./agent.js";
-import type { DatedTargets, Repositories, Transaction, User } from "./repositories.js";
+import type { DatedTargets, Repositories, StoredFoodEntry, Transaction, User } from "./repositories.js";
 
 export type MessageService = {
   handleIncomingMessage(message: IncomingMessage): Promise<Reply | undefined>;
@@ -34,6 +37,7 @@ export type MessageService = {
 
 export type Reply =
   | ({ type: "foodLogged"; transcript?: string } & FoodLog)
+  | ({ type: "entriesCorrected"; transcript?: string } & CorrectionLog)
   | ({ type: "weighInLogged"; transcript?: string } & WeighInLog)
   | { type: "setupStarted"; profile: Profile; question: SetupQuestion | undefined }
   | ({ type: "profileUpdated"; transcript?: string } & ProfileSave)
@@ -51,17 +55,40 @@ export type WeighInLog = {
   agentText: string;
 };
 
-export type FoodLog = {
+export type FoodLog = TouchedDays & {
   // The entries this message logged, in the order the agent listed them.
   logged: LoggedEntry[];
-  // Every entry on the days `logged` touches, including ones from earlier messages.
-  dayEntries: (Nutrition & Pick<LoggedEntry, "logDate">)[];
-  // The targets in effect on each of those days. Days from before the first targets are left out.
-  dayTargets: (Targets & Pick<LoggedEntry, "logDate">)[];
   today: string;
   agentText: string;
   // Only on the first log of a day, while setup is unfinished.
   missingProfileFields?: ProfileField[];
+};
+
+export type CorrectionLog = TouchedDays & {
+  edited: { before: LoggedEntry; after: LoggedEntry }[];
+  deleted: LoggedEntry[];
+  unresolved: UnresolvedTarget[];
+  today: string;
+  agentText: string;
+};
+
+// An entry to correct that wasn't clear, so nothing was changed for it.
+export type UnresolvedTarget = {
+  reason: "notFound" | "ambiguous";
+  // Undefined for an entry given by ID.
+  description: FoodEntryDescription | undefined;
+  // The entries that fit, or every entry on that day if none does.
+  candidates: (LoggedEntry & { id: number })[];
+};
+
+// The days a message changed the entries of.
+export type TouchedDays = {
+  // Earliest first.
+  touchedDays: string[];
+  // Every entry on those days, including ones from earlier messages.
+  dayEntries: (Nutrition & Pick<LoggedEntry, "logDate">)[];
+  // The targets in effect on each of those days. Days from before the first targets are left out.
+  dayTargets: (Targets & Pick<LoggedEntry, "logDate">)[];
 };
 
 export type ProfileSave = {
@@ -198,6 +225,9 @@ export function createMessageService({
         }
         if (agentResponse.weighIn) {
           return await saveWeighIn(transactionRepositories, context, agentResponse.weighIn.weightLb, agentResponse.text);
+        }
+        if (agentResponse.corrections) {
+          return await saveCorrections(transactionRepositories, context, agentResponse.corrections, agentResponse.text);
         }
         if (agentResponse.foodEntries.length > 0) {
           return await saveFoodEntries(transactionRepositories, context, agentResponse);
@@ -338,23 +368,113 @@ export function createMessageService({
     );
     logger.info({ entryCount: logged.length }, "Logged food entries");
 
-    const touchedDays = [...new Set(logged.map((entry) => entry.logDate))];
-    const dayEntries = await foodEntries.findByLogDates(context.userId, touchedDays);
-    // Creates them for a profile completed before targets existed.
-    const targets = await findOrCreateTargets(transactionRepositories, context.userId, context.profile, context.today);
+    const days = await findTouchedDays(transactionRepositories, context, logged);
     const missing = missingProfileFields(context.profile);
-    const remindAboutSetup = missing.length > 0 && context.isFirstLogToday && touchedDays.includes(context.today);
+    const remindAboutSetup = missing.length > 0 && context.isFirstLogToday && days.touchedDays.includes(context.today);
     return {
       type: "foodLogged",
       logged,
+      ...days,
+      today: context.today,
+      agentText: agentResponse.text,
+      ...(remindAboutSetup && { missingProfileFields: missing }),
+    };
+  }
+
+  async function saveCorrections(
+    transactionRepositories: Repositories,
+    context: MessageContext,
+    corrections: Correction[],
+    agentText: string,
+  ): Promise<SavedReply> {
+    const { foodEntries } = transactionRepositories;
+    // Every target is resolved before anything changes, so one correction can't affect what another one matches.
+    const { resolved, unresolved } = await resolveCorrections(transactionRepositories, context.userId, corrections);
+
+    const edited: { before: StoredFoodEntry; after: StoredFoodEntry }[] = [];
+    const deleted: StoredFoodEntry[] = [];
+    for (const { correction, entry } of resolved) {
+      if (correction.type === "delete") {
+        await foodEntries.delete(entry.id);
+        deleted.push(entry);
+      } else {
+        const after = editFoodEntry(entry, correction.edit);
+        await foodEntries.update(after);
+        edited.push({ before: entry, after });
+      }
+    }
+    logger.info(
+      { editedCount: edited.length, deletedCount: deleted.length, unresolvedCount: unresolved.length },
+      "Corrected food entries",
+    );
+
+    const changedEntries = [...edited.flatMap(({ before, after }) => [before, after]), ...deleted];
+    return {
+      type: "entriesCorrected",
+      edited,
+      deleted,
+      unresolved,
+      ...(await findTouchedDays(transactionRepositories, context, changedEntries)),
+      today: context.today,
+      agentText,
+    };
+  }
+
+  async function resolveCorrections(
+    transactionRepositories: Repositories,
+    userId: number,
+    corrections: Correction[],
+  ): Promise<{ resolved: { correction: Correction; entry: StoredFoodEntry }[]; unresolved: UnresolvedTarget[] }> {
+    const resolved: { correction: Correction; entry: StoredFoodEntry }[] = [];
+    const unresolved: UnresolvedTarget[] = [];
+    const givenIds = new Set(corrections.flatMap(({ target }) => (target.type === "id" ? [target.id] : [])));
+    for (const correction of corrections) {
+      const { matches, dayEntries } = await findMatches(transactionRepositories, userId, correction.target);
+      const description = correction.target.type === "description" ? correction.target.description : undefined;
+      // The agent often describes an entry it also gave the ID of, which must not correct a similar entry as well.
+      if (description && matches.some(({ id }) => givenIds.has(id))) continue;
+      if (matches.length === 0) {
+        unresolved.push({ reason: "notFound", description, candidates: dayEntries });
+      } else if (!areInterchangeable(matches)) {
+        unresolved.push({ reason: "ambiguous", description, candidates: matches });
+      } else {
+        // The agent sometimes lists an entry twice. Only a second identical entry makes that two corrections.
+        const entry = matches.findLast(({ id }) => !resolved.some((other) => other.entry.id === id));
+        if (entry) resolved.push({ correction, entry });
+      }
+    }
+    return { resolved, unresolved: withoutRepeatedTargets(unresolved) };
+  }
+
+  async function findMatches(
+    { foodEntries }: Repositories,
+    userId: number,
+    target: EntryTarget,
+  ): Promise<{ matches: StoredFoodEntry[]; dayEntries: StoredFoodEntry[] }> {
+    if (target.type === "id") {
+      const entry = await foodEntries.find(userId, target.id);
+      return { matches: entry ? [entry] : [], dayEntries: [] };
+    }
+    const dayEntries = await foodEntries.findByLogDates(userId, [target.description.logDate]);
+    return { matches: matchFoodEntries(dayEntries, target.description), dayEntries };
+  }
+
+  async function findTouchedDays(
+    transactionRepositories: Repositories,
+    { userId, profile, today }: MessageContext,
+    entries: Pick<FoodEntry, "logDate">[],
+  ): Promise<TouchedDays> {
+    const touchedDays = [...new Set(entries.map((entry) => entry.logDate))].sort();
+    const dayEntries = await transactionRepositories.foodEntries.findByLogDates(userId, touchedDays);
+    // Creates them for a profile completed before targets existed.
+    const targets = await findOrCreateTargets(transactionRepositories, userId, profile, today);
+    return {
+      touchedDays,
       dayEntries,
       dayTargets: touchedDays.flatMap((logDate) => {
         const inEffect = targets.find(({ effectiveFrom }) => effectiveFrom <= logDate);
         return inEffect ? [{ ...inEffect, logDate }] : [];
       }),
-      today: context.today,
-      agentText: agentResponse.text,
-      ...(remindAboutSetup && { missingProfileFields: missing }),
     };
   }
 
@@ -434,13 +554,30 @@ type MessageContext = {
 
 type SavedReply = Extract<
   Reply,
-  { type: "foodLogged" | "weighInLogged" | "setupStarted" | "profileUpdated" | "agentText" }
+  { type: "foodLogged" | "entriesCorrected" | "weighInLogged" | "setupStarted" | "profileUpdated" | "agentText" }
 >;
+
+function withoutRepeatedTargets(unresolved: UnresolvedTarget[]): UnresolvedTarget[] {
+  const byDescription = new Map(unresolved.map((target) => [JSON.stringify(target.description), target]));
+  return [...byDescription.values()];
+}
 
 function exchangeReplyOf(reply: SavedReply): ExchangeReply {
   switch (reply.type) {
     case "foodLogged":
       return { logged: reply.logged, text: reply.agentText };
+    case "entriesCorrected": {
+      const candidates = new Map(reply.unresolved.flatMap((target) => target.candidates).map((entry) => [entry.id, entry]));
+      return {
+        logged: [],
+        correction: {
+          edited: reply.edited.map(({ after }) => after),
+          deleted: reply.deleted,
+          ...(reply.unresolved.length > 0 && { candidates: [...candidates.values()] }),
+        },
+        text: reply.agentText,
+      };
+    }
     case "weighInLogged":
       return { logged: [], weighIn: { weightLb: reply.weightLb }, text: reply.agentText };
     case "setupStarted":

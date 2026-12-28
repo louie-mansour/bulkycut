@@ -159,3 +159,13 @@ The end becomes `⚠️ off pace at +1.2/wk` outside the on-track band (§7.3), 
 >
 > ✏️ Toast updated to 3 slices (96 g): 249 kcal. Today: 411 / 3,100 kcal
 
+> 🎤 *"Remove the rice from yesterday"*
+>
+> More than one entry fits "rice" yesterday. Which one did you mean?
+> • White rice · 1 cup (158 g) · lunch
+> • White rice · 2 cups (316 g) · dinner
+>
+> 🎤 *"The lunch one"*
+>
+> 🗑️ White rice removed (205 kcal). Yesterday: 2,435 / 3,100 kcal
+

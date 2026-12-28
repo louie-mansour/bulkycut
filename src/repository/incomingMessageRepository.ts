@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { incomingMessages, type ReplyJson } from "../db/schema.js";
-import type { ExchangeReply } from "../service/agent.js";
+import { incomingMessages, type EntryJson, type ReplyJson } from "../db/schema.js";
+import type { ExchangeEntry, ExchangeReply } from "../service/agent.js";
 import type { IncomingMessageRepository, RepliedMessage, StoredMessage } from "../service/repositories.js";
 
 export function createIncomingMessageRepository(db: Db): IncomingMessageRepository {
@@ -61,30 +61,56 @@ function storedMessageFrom(row: StoredMessageRow): StoredMessage {
   };
 }
 
-function exchangeReplyFrom({ logged, weighIn, setup, text }: ReplyJson): ExchangeReply {
+function exchangeReplyFrom({ logged, weighIn, setup, correction, text }: ReplyJson): ExchangeReply {
   return {
-    logged: logged.map((entry) => ({ ...entry, assumptions: entry.assumptions ?? undefined })),
+    logged: logged.map(exchangeEntryFrom),
     ...(weighIn && { weighIn }),
     ...(setup && { setup }),
+    ...(correction && {
+      correction: {
+        edited: correction.edited.map(exchangeEntryFrom),
+        deleted: correction.deleted.map(exchangeEntryFrom),
+        ...(correction.candidates && {
+          candidates: correction.candidates.map((entry) => ({ ...exchangeEntryFrom(entry), id: entry.id })),
+        }),
+      },
+    }),
     text,
   };
 }
 
-function replyJsonFrom({ logged, weighIn, setup, text }: ExchangeReply): ReplyJson {
+function exchangeEntryFrom(entry: EntryJson): ExchangeEntry {
+  return { ...entry, assumptions: entry.assumptions ?? undefined };
+}
+
+function replyJsonFrom({ logged, weighIn, setup, correction, text }: ExchangeReply): ReplyJson {
   return {
     ...(weighIn && { weighIn }),
     ...(setup && { setup }),
-    // The entries can carry more fields at runtime than their type shows, so they're picked rather than spread into the JSON.
-    logged: logged.map((entry) => ({
-      logDate: entry.logDate,
-      mealType: entry.mealType,
-      foodName: entry.foodName,
-      quantity: entry.quantity,
-      unit: entry.unit,
-      grams: entry.grams,
-      calories: entry.calories,
-      assumptions: entry.assumptions ?? null,
-    })),
+    ...(correction && {
+      correction: {
+        edited: correction.edited.map(entryJsonFrom),
+        deleted: correction.deleted.map(entryJsonFrom),
+        ...(correction.candidates && {
+          candidates: correction.candidates.map((entry) => ({ ...entryJsonFrom(entry), id: entry.id })),
+        }),
+      },
+    }),
+    logged: logged.map(entryJsonFrom),
     text,
+  };
+}
+
+// The entry can carry more fields at runtime than its type shows, so they're picked rather than spread into the JSON.
+function entryJsonFrom(entry: ExchangeEntry): EntryJson {
+  return {
+    logDate: entry.logDate,
+    mealType: entry.mealType,
+    foodName: entry.foodName,
+    quantity: entry.quantity,
+    unit: entry.unit,
+    grams: entry.grams,
+    calories: entry.calories,
+    assumptions: entry.assumptions ?? null,
   };
 }

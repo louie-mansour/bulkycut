@@ -61,8 +61,7 @@ export const mealType = pgEnum("meal_type", MEAL_TYPES);
 
 export const gramsSource = pgEnum("grams_source", GRAMS_SOURCES);
 
-// description and source are added by the milestones that first fill them, and deleted_at and
-// updated_at by the corrections milestone's migration.
+// description and source are added by the milestones that first fill them.
 export const foodEntries = pgTable(
   "food_entries",
   {
@@ -92,7 +91,9 @@ export const foodEntries = pgTable(
     fatG: doublePrecision("fat_g").notNull(),
     alcoholG: doublePrecision("alcohol_g").notNull(),
     assumptions: text("assumptions"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index().on(table.userId, table.logDate)],
 );
@@ -141,14 +142,18 @@ export type ReplyJson = {
   weighIn?: { weightLb: number };
   // Missing from replies stored before M3.3, and from replies that aren't about the profile.
   setup?: { saved: ProfileField[]; asked: ProfileField[] };
-  logged: {
-    logDate: string;
-    mealType: MealType;
-    foodName: string;
-    quantity: number;
-    unit: string;
-    grams: number;
-    calories: number;
-    assumptions: string | null;
-  }[];
+  // Only in replies to a correction.
+  correction?: { edited: EntryJson[]; deleted: EntryJson[]; candidates?: (EntryJson & { id: number })[] };
+  logged: EntryJson[];
+};
+
+export type EntryJson = {
+  logDate: string;
+  mealType: MealType;
+  foodName: string;
+  quantity: number;
+  unit: string;
+  grams: number;
+  calories: number;
+  assumptions: string | null;
 };

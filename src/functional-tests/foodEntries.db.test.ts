@@ -120,6 +120,73 @@ describe("food_entries (Postgres)", () => {
     expect((calls[1]!.payload as { text: string }).text).toContain("<b>Today:</b> 324 kcal · P 48 · C 18 · F 8");
   });
 
+  dbTest("updates a corrected entry in place, and keeps a removed one's row", async ({ db }) => {
+    const { bot, calls } = postgresBot(db, {
+      llm: llmReplying(
+        logCottageCheese(),
+        logCottageCheese(),
+        toolCall("edit_entry", {
+          entries_by_id: [{ id: 1, changes: [{ field: "quantity", value: "300" }] }],
+          entries_by_description: [],
+        }),
+        toolCall("delete_entry", { ids: [2], entries_by_description: [] }),
+      ),
+    });
+
+    const messages = ["cottage cheese 2%", "cottage cheese 2%", "the first was 300 g", "remove the second"];
+    for (const [index, message] of messages.entries()) {
+      await bot.handleUpdate(textMessage(OWNER_ID, message, { updateId: index + 1, sentAt: SENT_AT }));
+    }
+
+    expect(await db.select().from(foodEntries).orderBy(foodEntries.id)).toEqual([
+      expect.objectContaining({ id: 1, quantity: 300, grams: 300, calories: 243, deletedAt: null }),
+      expect.objectContaining({ id: 2, quantity: 200, calories: 162, deletedAt: expect.any(Date) }),
+    ]);
+    expect(calls.slice(2).map(({ payload }) => (payload as { text: string }).text)).toEqual([
+      "✏️ Cottage cheese 2% updated to 300 g: 243 kcal. Today: 405 kcal",
+      "🗑️ Cottage cheese 2% removed (162 kcal). Today: 243 kcal",
+    ]);
+  });
+
+  dbTest("doesn't find a deleted entry, or another user's", async ({ db }) => {
+    const { bot } = postgresBot(db, { llmResponse: logCottageCheese() });
+    await bot.handleUpdate(textMessage(OWNER_ID, "200 g cottage cheese", { sentAt: SENT_AT }));
+    const repositories = createRepositories(db);
+    const { id: userId } = await repositories.users.findOrCreate(OWNER_ID);
+
+    expect(await repositories.foodEntries.find(userId, 1)).toMatchObject({ id: 1 });
+    expect(await repositories.foodEntries.find(userId + 1, 1)).toBeUndefined();
+    await repositories.foodEntries.delete(1);
+    expect(await repositories.foodEntries.find(userId, 1)).toBeUndefined();
+    expect(await repositories.foodEntries.findByLogDates(userId, ["2026-12-21"])).toEqual([]);
+  });
+
+  dbTest("keeps the IDs of the entries it asked the user to choose from", async ({ db }) => {
+    const { bot, completed } = postgresBot(db, {
+      llm: llmReplying(
+        logCottageCheese(),
+        toolCall("delete_entry", {
+          ids: [],
+          entries_by_description: [{ log_date: "2026-12-21", meal_type: "any", food_name: "shrimp" }],
+        }),
+        { text: "OK", toolCalls: [] },
+      ),
+    });
+
+    for (const [index, message] of ["cottage cheese 2%", "remove the shrimp", "never mind"].entries()) {
+      await bot.handleUpdate(textMessage(OWNER_ID, message, { updateId: index + 1, sentAt: new Date() }));
+    }
+
+    const [, question] = await db.select().from(incomingMessages).orderBy(incomingMessages.id);
+    expect(question!.reply).toMatchObject({
+      logged: [],
+      correction: { edited: [], deleted: [], candidates: [{ id: 1, foodName: "Cottage cheese 2%", calories: 162 }] },
+    });
+    expect(completed.at(-1)!.userMessage).toContain(
+      "Asked which of these entries they meant:\n- #1 breakfast on 2026-12-21: Cottage cheese 2%, 200 g (200 g), 162 kcal",
+    );
+  });
+
   dbTest("stores nothing when handling fails, so its resend is processed", async ({ db }) => {
     let attempts = 0;
     const flakyLlm: LlmClient = {
@@ -143,6 +210,19 @@ describe("food_entries (Postgres)", () => {
 
 function postgresBot(db: Db, options: { llmResponse?: LlmResponse; llm?: LlmClient }) {
   return testBot({ db, ...options });
+}
+
+function llmReplying(...responses: LlmResponse[]): LlmClient {
+  const remaining = [...responses];
+  return {
+    async complete() {
+      return remaining.shift()!;
+    },
+  };
+}
+
+function toolCall(name: string, input: Record<string, unknown>): LlmResponse {
+  return { text: "", toolCalls: [{ name, input: { has_other_requests: false, ...input } }] };
 }
 
 function logCottageCheese(): LlmResponse {

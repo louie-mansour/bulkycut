@@ -7,7 +7,7 @@ export function macrosLine(
   targets?: Targets,
 ): string {
   const parts = [
-    `${formatAmount(calories, targets?.calories)} kcal`,
+    caloriesText(calories, targets?.calories),
     `P ${formatAmount(proteinG, targets?.proteinG)}`,
     `C ${formatAmount(carbsG, targets?.carbsG)}`,
     `F ${formatAmount(fatG, targets?.fatG)}`,
@@ -15,6 +15,10 @@ export function macrosLine(
   const alcohol = Math.round(alcoholG);
   if (alcohol > 0) parts.push(`A ${alcohol}`);
   return parts.join(" · ");
+}
+
+export function caloriesText(eaten: number, target?: number): string {
+  return `${formatAmount(eaten, target)} kcal`;
 }
 
 function formatAmount(eaten: number, target: number | undefined): string {

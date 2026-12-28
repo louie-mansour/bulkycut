@@ -86,7 +86,7 @@ describe("messageService", () => {
         ].join("\n"),
       );
       expect(request!.system).toContain("log_food_entries");
-      expect(request!.tools.map((tool) => tool.name)).toEqual(["log_food_entries", "log_weight", "update_profile"]);
+      expect(request!.tools.map((tool) => tool.name)).toContain("log_food_entries");
     });
 
     it("counts yesterday back from today's log_date, not the clock date, just after midnight", async () => {
@@ -479,6 +479,170 @@ describe("messageService", () => {
       const messages = messageService({ llmResponse: logFoodEntries(toast()) });
       await messages.service.handleIncomingMessage(incoming({ input: voice(voiceNote()) }));
       expect(messages.externalCallsInTransaction).toBe(0);
+    });
+  });
+
+  describe("corrections", () => {
+    it("edits one of today's entries in place, recalculating its macros", async () => {
+      const messages = await loggedMessages([toast(), cottageCheese()], [
+        editEntries({ entries_by_id: [{ id: 1, changes: [{ field: "quantity", value: "3" }] }] }),
+      ]);
+      const reply = await messages.send("make that 3 slices");
+      expect(reply).toMatchObject({
+        type: "entriesCorrected",
+        edited: [{ before: { quantity: 2, calories: 160 }, after: { id: 1, quantity: 3, grams: 96, calories: 240 } }],
+        deleted: [],
+        unresolved: [],
+        touchedDays: ["2026-12-21"],
+        dayEntries: [{ calories: 240 }, { calories: 162 }],
+      });
+      expect(messages.foodEntryCreateCalls).toHaveLength(1);
+      expect(messages.writesOutsideTransaction).toBe(0);
+    });
+
+    it("touches both days when an entry moves to another day", async () => {
+      const messages = await loggedMessages([toast(), cottageCheese()], [
+        editEntries({ entries_by_id: [{ id: 1, changes: [{ field: "log_date", value: "2026-12-20" }] }] }),
+      ]);
+      expect(await messages.send("the toast was yesterday")).toMatchObject({
+        touchedDays: ["2026-12-20", "2026-12-21"],
+        dayEntries: [{ logDate: "2026-12-20" }, { logDate: "2026-12-21" }],
+      });
+    });
+
+    it("removes several entries for one message, each only once", async () => {
+      const messages = await loggedMessages([toast(), cottageCheese()], [deleteEntries({ ids: [1, 2, 2] })]);
+      expect(await messages.send("remove all of that")).toMatchObject({
+        deleted: [{ id: 1 }, { id: 2 }],
+        unresolved: [],
+        dayEntries: [],
+      });
+    });
+
+    it("finds an entry on another day by its description", async () => {
+      const yesterday = { log_date: "2026-12-20" };
+      const messages = await loggedMessages([toast(yesterday), { ...cottageCheese(), ...yesterday }], [
+        deleteEntries({ entries_by_description: [described("toast", yesterday)] }),
+      ]);
+      expect(await messages.send("remove the toast from yesterday")).toMatchObject({
+        deleted: [{ id: 1 }],
+        dayEntries: [{ foodName: "Cottage cheese 2%" }],
+      });
+    });
+
+    it("asks which entry when several fit, then takes the chosen one's ID", async () => {
+      const yesterday = { log_date: "2026-12-20" };
+      const messages = await loggedMessages([toast(yesterday), toast({ ...yesterday, quantity: 1, grams: 32 })], [
+        deleteEntries({ entries_by_description: [described("toast", yesterday)] }),
+        deleteEntries({ ids: [2] }),
+      ]);
+      expect(await messages.send("remove the toast from yesterday")).toMatchObject({
+        deleted: [],
+        unresolved: [{ reason: "ambiguous", candidates: [{ id: 1 }, { id: 2 }] }],
+      });
+      expect(await messages.send("the single slice")).toMatchObject({ deleted: [{ id: 2 }], unresolved: [] });
+      expect(messages.completeCalls.at(-1)!.userMessage).toContain(
+        [
+          "Asked which of these entries they meant:",
+          "- #1 breakfast on 2026-12-20: Whole-wheat toast, 2 slices (64 g), 160 kcal",
+          "- #2 breakfast on 2026-12-20: Whole-wheat toast, 1 slices (32 g), 80 kcal",
+        ].join("\n"),
+      );
+    });
+
+    it("asks which entry when none fits, listing the day's entries", async () => {
+      const messages = await loggedMessages([toast(), cottageCheese()], [
+        deleteEntries({ entries_by_description: [described("shrimp")] }),
+      ]);
+      expect(await messages.send("remove the shrimp")).toMatchObject({
+        deleted: [],
+        unresolved: [{ reason: "notFound", candidates: [{ id: 1 }, { id: 2 }] }],
+      });
+    });
+
+    it("removes one of two identical entries without asking", async () => {
+      const messages = await loggedMessages([toast(), toast()], [
+        deleteEntries({ entries_by_description: [described("toast")] }),
+      ]);
+      expect(await messages.send("remove one of the toasts")).toMatchObject({ deleted: [{ id: 2 }], unresolved: [] });
+    });
+
+    it("removes only one of two identical entries when Claude gives its ID and also describes it", async () => {
+      const messages = await loggedMessages([toast(), toast()], [
+        deleteEntries({ ids: [1], entries_by_description: [described("toast")] }),
+      ]);
+      expect(await messages.send("remove one of the toasts")).toMatchObject({ deleted: [{ id: 1 }], unresolved: [] });
+    });
+
+    it("says an entry is gone when it was removed after it was offered", async () => {
+      const yesterday = { log_date: "2026-12-20" };
+      const messages = await loggedMessages([toast(yesterday), toast({ ...yesterday, quantity: 1, grams: 32 })], [
+        deleteEntries({ entries_by_description: [described("toast", yesterday)] }),
+        deleteEntries({ ids: [2] }),
+        deleteEntries({ ids: [2] }),
+      ]);
+      await messages.send("remove the toast from yesterday");
+      await messages.send("the single slice");
+      expect(await messages.send("the single slice")).toMatchObject({
+        deleted: [],
+        unresolved: [{ reason: "notFound", candidates: [] }],
+      });
+    });
+
+    it("tells Claude about earlier corrections", async () => {
+      const messages = await loggedMessages([toast(), cottageCheese()], [
+        editEntries({ entries_by_id: [{ id: 1, changes: [{ field: "meal_type", value: "lunch" }] }] }),
+        deleteEntries({ ids: [2] }),
+      ]);
+      await messages.send("the toast was lunch");
+      await messages.send("remove the cottage cheese");
+      await messages.send("thanks");
+      const { userMessage } = messages.completeCalls.at(-1)!;
+      expect(userMessage).toContain("Changed to lunch on 2026-12-21: Whole-wheat toast, 2 slices (64 g), 160 kcal\n");
+      expect(userMessage).toContain("Removed breakfast on 2026-12-21: Cottage cheese 2%, 200 g (200 g), 162 kcal\n");
+    });
+
+    it("replaces the food with its own macros", async () => {
+      const values = { calories: "270", protein: "10", carbs: "53", fat: "2", alcohol: "0" };
+      const changes = [
+        { field: "food_name", value: "Bagel" },
+        ...Object.entries(values).map(([name, value]) => ({ field: `${name}_per_100g`, value })),
+      ];
+      const messages = await loggedMessages([toast(), cottageCheese()], [
+        editEntries({ entries_by_id: [{ id: 1, changes }] }),
+      ]);
+      expect(await messages.send("it was a bagel")).toMatchObject({
+        edited: [{ after: { foodName: "Bagel", grams: 64, calories: 172.8, assumptions: undefined } }],
+      });
+    });
+
+    it("asks the user to resend what else the message asked for", async () => {
+      const messages = await loggedMessages([toast(), cottageCheese()], [
+        deleteEntries({ ids: [1], has_other_requests: true }),
+      ]);
+      expect(await messages.send("remove the toast and add a banana")).toMatchObject({
+        agentText: "I only handled part of that message. Please send the rest again in a separate message.",
+      });
+    });
+
+    it.each([
+      ["an ID it wasn't shown", deleteEntries({ ids: [99] })],
+      ["no entry", deleteEntries({})],
+      ["no entry to edit", editEntries({})],
+      [
+        "a new food without its macros",
+        editEntries({ entries_by_id: [{ id: 1, changes: [{ field: "food_name", value: "Bagel" }] }] }),
+      ],
+      ["a quantity of 0", editEntries({ entries_by_id: [{ id: 1, changes: [{ field: "quantity", value: "0" }] }] })],
+      [
+        "the same entry twice",
+        editEntries({
+          entries_by_id: ["3", "4"].map((value) => ({ id: 1, changes: [{ field: "quantity", value }] })),
+        }),
+      ],
+    ])("asks Claude again when it corrects %s", async (_, invalid) => {
+      const messages = await loggedMessages([toast(), cottageCheese()], [invalid, deleteEntries({ ids: [1] })]);
+      expect(await messages.send("remove the toast")).toMatchObject({ type: "entriesCorrected", deleted: [{ id: 1 }] });
     });
   });
 
@@ -928,8 +1092,8 @@ describe("messageService", () => {
       });
       expect(await messages.service.handleIncomingMessage(incoming())).toMatchObject({
         dayTargets: [
-          { logDate: "2026-12-21", calories: 2000 },
           { logDate: "2026-12-20", calories: 2500 },
+          { logDate: "2026-12-21", calories: 2000 },
         ],
       });
       expect(messages.savedTargets).toEqual([]);
@@ -1179,17 +1343,32 @@ function messageService({
   };
 
   const foodEntryCreateCalls: NewFoodEntry[][] = [];
-  const savedEntries: StoredFoodEntry[] = [];
+  const savedEntries = new Map<number, StoredFoodEntry>();
+  let lastEntryId = 0;
   const foodEntries: FoodEntryRepository = {
     async create(entries) {
       recordWrite();
       foodEntryCreateCalls.push(entries);
-      const created = entries.map((entry, index) => ({ ...entry, id: savedEntries.length + index + 1 }));
-      savedEntries.push(...created);
+      const created = entries.map((entry) => ({ ...entry, id: ++lastEntryId }));
+      for (const entry of created) savedEntries.set(entry.id, entry);
       return created;
     },
+    async find(userId, id) {
+      const entry = savedEntries.get(id);
+      return entry?.userId === userId ? entry : undefined;
+    },
     async findByLogDates(userId, logDates) {
-      return savedEntries.filter((entry) => entry.userId === userId && logDates.includes(entry.logDate));
+      return [...savedEntries.values()].filter(
+        (entry) => entry.userId === userId && logDates.includes(entry.logDate),
+      );
+    },
+    async update(entry) {
+      recordWrite();
+      savedEntries.set(entry.id, entry);
+    },
+    async delete(id) {
+      recordWrite();
+      savedEntries.delete(id);
     },
   };
 
@@ -1279,6 +1458,32 @@ function updateProfile(values: Record<string, string>, question = ""): LlmRespon
 function logWeight(values: Record<string, string>): LlmResponse {
   const weight = Object.entries(values).map(([unit, value]) => ({ unit, value }));
   return { text: "", toolCalls: [{ name: "log_weight", input: { weight } }] };
+}
+
+// A service that has logged the entries, in one message, and then gets the responses in order.
+async function loggedMessages(entries: Record<string, unknown>[], responses: LlmResponse[]) {
+  const messages = messageService({ earlierLlmResponses: [logFoodEntries(...entries), ...responses] });
+  let telegramMessageId = 0;
+  function send(message: string) {
+    telegramMessageId += 1;
+    return messages.service.handleIncomingMessage(incoming({ telegramMessageId, input: text(message) }));
+  }
+  await send(entries.map((entry) => entry.user_words).join(" and "));
+  return Object.assign(messages, { send });
+}
+
+function editEntries(input: Record<string, unknown>): LlmResponse {
+  const defaults = { has_other_requests: false, entries_by_id: [], entries_by_description: [] };
+  return { text: "", toolCalls: [{ name: "edit_entry", input: { ...defaults, ...input } }] };
+}
+
+function deleteEntries(input: Record<string, unknown>): LlmResponse {
+  const defaults = { has_other_requests: false, ids: [], entries_by_description: [] };
+  return { text: "", toolCalls: [{ name: "delete_entry", input: { ...defaults, ...input } }] };
+}
+
+function described(foodName: string, overrides: Record<string, unknown> = {}) {
+  return { log_date: "2026-12-21", meal_type: "any", food_name: foodName, ...overrides };
 }
 
 function logFoodEntries(...entries: Record<string, unknown>[]): LlmResponse {

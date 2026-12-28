@@ -48,6 +48,7 @@ describe("renderFoodLogReply", () => {
 
     const reply = renderFoodLogReply({
       logged: [proteinBar, wrap, beer],
+      touchedDays: ["2026-12-20", TODAY],
       dayEntries: [earlierYesterday, earlierToday, proteinBar, wrap, beer],
       dayTargets: [
         { logDate: "2026-12-20", calories: 3100, proteinG: 146, carbsG: 473, fatG: 69 },
@@ -80,6 +81,7 @@ describe("renderFoodLogReply", () => {
   it("shows totals alone for a day without targets", () => {
     const reply = renderFoodLogReply({
       logged: [entry({ logDate: "2026-12-20" }), entry()],
+      touchedDays: ["2026-12-20", TODAY],
       dayEntries: [entry({ logDate: "2026-12-20" }), entry()],
       dayTargets: [{ logDate: TODAY, calories: 3100, proteinG: 146, carbsG: 473, fatG: 69 }],
       today: TODAY,
@@ -93,6 +95,7 @@ describe("renderFoodLogReply", () => {
   it("labels days before yesterday by weekday, day and month", () => {
     const reply = renderFoodLogReply({
       logged: [entry({ logDate: "2026-12-19" })],
+      touchedDays: ["2026-12-19"],
       dayEntries: [entry({ logDate: "2026-12-19" })],
       dayTargets: [],
       today: TODAY,
@@ -106,6 +109,7 @@ describe("renderFoodLogReply", () => {
   it("rounds macros and grams, and drops trailing zeros from quantities", () => {
     const reply = renderFoodLogReply({
       logged: [entry({ quantity: 1.5, unit: "cups", grams: 240.4, calories: 99.6, proteinG: 3.4, carbsG: 20.5 })],
+      touchedDays: [TODAY],
       dayEntries: [],
       dayTargets: [],
       today: TODAY,
@@ -118,6 +122,7 @@ describe("renderFoodLogReply", () => {
   it("HTML-escapes food names, units, assumptions and the agent's text, which goes last", () => {
     const reply = renderFoodLogReply({
       logged: [entry({ foodName: "Mac & cheese", unit: "<bowl>", assumptions: "Assumed <1 cup." })],
+      touchedDays: [TODAY],
       dayEntries: [],
       dayTargets: [],
       today: TODAY,

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { foodEntries } from "../db/schema.js";
 import type { FoodEntryRepository, NewFoodEntry, StoredFoodEntry } from "../service/repositories.js";
@@ -11,14 +11,36 @@ export function createFoodEntryRepository(db: Db): FoodEntryRepository {
       return rows.map(storedFoodEntryFrom);
     },
 
+    async find(userId, id) {
+      const [row] = await db
+        .select()
+        .from(foodEntries)
+        .where(and(eq(foodEntries.userId, userId), eq(foodEntries.id, id), isNull(foodEntries.deletedAt)));
+      return row && storedFoodEntryFrom(row);
+    },
+
     async findByLogDates(userId, logDates) {
       if (logDates.length === 0) return [];
       const rows = await db
         .select()
         .from(foodEntries)
-        .where(and(eq(foodEntries.userId, userId), inArray(foodEntries.logDate, logDates)))
+        .where(
+          and(eq(foodEntries.userId, userId), inArray(foodEntries.logDate, logDates), isNull(foodEntries.deletedAt)),
+        )
         .orderBy(asc(foodEntries.id));
       return rows.map(storedFoodEntryFrom);
+    },
+
+    async update(entry) {
+      await db
+        .update(foodEntries)
+        .set({ ...newRowFrom(entry), updatedAt: new Date() })
+        .where(eq(foodEntries.id, entry.id));
+    },
+
+    async delete(id) {
+      const now = new Date();
+      await db.update(foodEntries).set({ deletedAt: now, updatedAt: now }).where(eq(foodEntries.id, id));
     },
   };
 }

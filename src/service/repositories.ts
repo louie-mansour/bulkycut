@@ -87,7 +87,12 @@ export type RepliedMessage = StoredMessage & { text: string; reply: ExchangeRepl
 
 export type FoodEntryRepository = {
   create(entries: NewFoodEntry[]): Promise<StoredFoodEntry[]>;
+  // Neither finds deleted entries.
+  find(userId: number, id: number): Promise<StoredFoodEntry | undefined>;
   findByLogDates(userId: number, logDates: string[]): Promise<StoredFoodEntry[]>;
+  update(entry: StoredFoodEntry): Promise<void>;
+  // Marks the entry deleted, keeping its row.
+  delete(id: number): Promise<void>;
 };
 
 // The top-level nutrition is for the whole portion.
